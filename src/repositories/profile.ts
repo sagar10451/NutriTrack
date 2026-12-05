@@ -6,9 +6,31 @@ export async function getProfile(): Promise<UserProfile | undefined> {
 }
 
 export async function updateProfile(updates: Partial<UserProfile>): Promise<void> {
-  const profile = await getProfile();
-  if (profile?.id) {
-    await db.userProfile.update(profile.id, { ...updates, updatedAt: new Date().toISOString() });
-    scheduleCloudSync();
-  }
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.userProfile, async () => {
+    const profile = await getProfile();
+    if (profile) {
+      await db.userProfile.put({ ...profile, ...updates, id: profile.id ?? 1, updatedAt: now });
+      return;
+    }
+
+    // Keep profile saves reliable if the default row has not been seeded yet.
+    await db.userProfile.put({
+      id: 1,
+      age: null,
+      sex: null,
+      heightCm: null,
+      currentWeightKg: null,
+      targetWeightKg: null,
+      dailyCalorieTarget: 1500,
+      dailyWaterTargetMl: 2500,
+      weightLossGoalKgPerWeek: 0.5,
+      calorieTolerance: 100,
+      orangeThresholdPercentage: 110,
+      createdAt: now,
+      updatedAt: now,
+      ...updates,
+    });
+  });
+  scheduleCloudSync();
 }
