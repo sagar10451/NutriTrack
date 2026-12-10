@@ -3,6 +3,7 @@ import { db } from '../db';
 import type { CloudBackup } from './cloudStorage';
 import { loadSyncTombstones, mergeSyncTombstones, saveSyncTombstones, type SyncTombstones } from './syncMetadata';
 import { supabase } from './supabase';
+import { mergeSyncedProfile } from '../utils/profileSync';
 
 interface SyncedSnapshot extends CloudBackup {
   tombstones: SyncTombstones;
@@ -52,8 +53,7 @@ function mergeById<T extends { id?: number; updatedAt?: string }>(local: T[], re
 
 function mergeSnapshots(local: SyncedSnapshot, remote: SyncedSnapshot): SyncedSnapshot {
   const tombstones = mergeSyncTombstones(local.tombstones, remote.tombstones);
-  const profile = local.profile?.updatedAt && remote.profile?.updatedAt && remote.profile.updatedAt > local.profile.updatedAt
-    ? remote.profile : local.profile ?? remote.profile;
+  const profile = mergeSyncedProfile(local.profile, remote.profile);
   const notes = new Map(remote.dailyNotes.map(note => [note.dateKey, note]));
   for (const note of local.dailyNotes) {
     const previous = notes.get(note.dateKey);
@@ -67,7 +67,8 @@ function mergeSnapshots(local: SyncedSnapshot, remote: SyncedSnapshot): SyncedSn
     exerciseLogs: mergeById(local.exerciseLogs, remote.exerciseLogs, tombstones.exerciseLogs),
     dailyNotes: [...notes.values()],
     profile,
-    reminderSettings: local.reminderSettings ?? remote.reminderSettings,
+    reminderSettings: (remote.reminderSettings?.updatedAt ?? '') > (local.reminderSettings?.updatedAt ?? '')
+      ? remote.reminderSettings : local.reminderSettings ?? remote.reminderSettings,
     tombstones,
   };
 }
@@ -126,7 +127,10 @@ export async function initializeRemoteSync(userId: string): Promise<void> {
   initializedUserId = null;
   const remote = await fetchRemoteSnapshot(userId);
   if (remote?.payload) {
-    await writeLocalSnapshot(remote.payload);
+    const sameAccount = localStorage.getItem(LAST_CLOUD_USER_KEY) === userId;
+    const snapshot = sameAccount ? mergeSnapshots(await localSnapshot(), remote.payload) : remote.payload;
+    await writeLocalSnapshot(snapshot);
+    if (sameAccount && !snapshotsMatch(snapshot, remote.payload)) await saveRemoteSnapshot(userId, snapshot);
   } else {
     await saveRemoteSnapshot(userId, await localSnapshot());
   }
@@ -145,14 +149,14 @@ async function synchronizeActiveUser(): Promise<void> {
   const session = await currentSession();
   if (!session || session.user.id !== activeUserId || initializedUserId !== session.user.id) return;
 
-  const local = await localSnapshot();
   const remote = await fetchRemoteSnapshot(session.user.id);
+  const local = await localSnapshot();
   if (!remote?.payload) {
     await saveRemoteSnapshot(session.user.id, local);
     return;
   }
   const merged = mergeSnapshots(local, remote.payload);
-  await writeLocalSnapshot(merged);
+  if (!snapshotsMatch(merged, local)) await writeLocalSnapshot(merged);
   if (!snapshotsMatch(merged, remote.payload)) await saveRemoteSnapshot(session.user.id, merged);
 }
 
@@ -161,7 +165,10 @@ export function scheduleAuthenticatedSync(): void {
   if (syncTimer) clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     syncTimer = null;
-    if (syncInFlight) return;
+    if (syncInFlight) {
+      scheduleAuthenticatedSync();
+      return;
+    }
     syncInFlight = synchronizeActiveUser().catch(error => console.warn('Cloud sync failed:', error)).finally(() => { syncInFlight = null; });
   }, 1200);
 }

@@ -1,7 +1,7 @@
 import { db, scheduleCloudSync } from '../db';
 import type { FoodItem } from '../types';
 import { clearSyncRecordDeleted } from '../services/syncMetadata';
-import { calculateAllNutrients } from '../utils/calculations';
+import { calculateAllNutrients, NUTRIENT_KEYS } from '../utils/calculations';
 import { createRecordId } from '../services/recordIds';
 
 const MAX_FOOD_ITEMS = 300;
@@ -58,15 +58,14 @@ export async function updateFoodItem(id: number, updates: Partial<FoodItem>): Pr
       const children = await db.foodItems.where('parentFoodId').equals(id).toArray();
       for (const child of children) {
         const multiplier = child.childMultiplier ?? 1;
-        const nutrients = ['calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium'] as const;
         const updatesForChild: Partial<FoodItem> = { updatedAt: now, foodType: parent.foodType, measurementType: parent.measurementType };
-        for (const key of nutrients) updatesForChild[key] = parent[key] === null || parent[key] === undefined ? null : Math.round((parent[key]! * multiplier + Number.EPSILON) * 10) / 10;
+        for (const key of NUTRIENT_KEYS) updatesForChild[key] = parent[key] === null || parent[key] === undefined ? null : Math.round((parent[key]! * multiplier + Number.EPSILON) * 10) / 10;
         await db.foodItems.update(child.id!, updatesForChild);
       }
       if (!current.recipeIngredients) {
         const meals = await db.foodItems.toArray();
         const dependentMeals = meals.filter(item => item.recipeIngredients?.some(ingredient => ingredient.foodItemId === id));
-        const keys = ['calories', 'protein', 'carbohydrates', 'fat', 'saturatedFat', 'transFat', 'fibre', 'sugar', 'addedSugars', 'cholesterol', 'sodium'] as const;
+        const keys = NUTRIENT_KEYS;
         for (const meal of dependentMeals) {
           const totals: Record<(typeof keys)[number], number | null> = Object.fromEntries(keys.map(key => [key, 0])) as Record<(typeof keys)[number], number | null>;
           for (const ingredient of meal.recipeIngredients ?? []) {

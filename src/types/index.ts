@@ -25,6 +25,7 @@ export interface FoodItem {
   transFat?: number | null;
   cholesterol?: number | null;
   sodium?: number | null;
+  calcium?: number | null;
   recipeIngredients?: Array<{ foodItemId: number; quantity: number }>;
   defaultServingWeightGrams: number | null;
   isWater: boolean;
@@ -52,6 +53,7 @@ export interface FoodLogEntry {
   transFatSnapshot?: number | null;
   cholesterolSnapshot?: number | null;
   sodiumSnapshot?: number | null;
+  calciumSnapshot?: number | null;
   dateKey: string;
   loggedAt: string;
   updatedAt?: string;
@@ -103,6 +105,7 @@ export interface UserProfile {
   targetsUpdatedAt?: string;
   personalNotes?: string;
   importantDates?: ImportantDateEntry[];
+  tabletLastDone?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -135,6 +138,7 @@ export interface Reminder {
 
 export interface ReminderSettings {
   id?: number;
+  updatedAt?: string;
   enabled: boolean;
   reminders: Reminder[];
   lastNotificationDate: string | null;
@@ -164,6 +168,7 @@ export interface DailyNutrients {
   transFat: NutrientAggregate;
   cholesterol: NutrientAggregate;
   sodium: NutrientAggregate;
+  calcium: NutrientAggregate;
 }
 
 // ─── Export Schema ───────────────────────────────────────────────────

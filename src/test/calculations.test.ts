@@ -94,6 +94,17 @@ describe('buildLogSnapshot', () => {
     expect(snapshot.sugarSnapshot).toBeNull();
     expect(snapshot.fibreSnapshot).toBe(0);
   });
+
+  it('scales calcium in milligrams and keeps missing calcium unknown', () => {
+    expect(buildLogSnapshot(egg, 2).calciumSnapshot).toBeNull();
+    expect(buildLogSnapshot({ ...egg, calcium: 28 }, 2).calciumSnapshot).toBe(56);
+    expect(buildLogSnapshot({ ...egg, calcium: 120, measurementType: 'millilitres' }, 250).calciumSnapshot).toBe(300);
+    expect(aggregateDailyNutrients([
+      makeFoodLog({ calciumSnapshot: 300 }),
+      makeFoodLog({ calciumSnapshot: 0 }),
+      makeFoodLog({}),
+    ]).calcium).toMatchObject({ total: 300, count: 2, isPartial: true });
+  });
 });
 
 // ─── aggregateDailyNutrients ─────────────────────────────────────────

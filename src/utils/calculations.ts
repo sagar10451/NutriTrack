@@ -1,10 +1,10 @@
 import type { FoodItem, MeasurementType, NutrientAggregate, DailyNutrients, FoodLogEntry, CalorieStatus } from '../types';
 
 // ─── Nutrient keys on FoodItem ───────────────────────────────────────
-const NUTRIENT_KEYS = ['calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium'] as const;
+const NUTRIENT_KEYS = ['calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium', 'calcium'] as const;
 export type NutrientKey = typeof NUTRIENT_KEYS[number];
 
-const SNAPSHOT_MAP: Record<NutrientKey, keyof FoodLogEntry> = {
+const SNAPSHOT_MAP = {
   calories: 'calorieSnapshot',
   protein: 'proteinSnapshot',
   carbohydrates: 'carbohydrateSnapshot',
@@ -16,7 +16,13 @@ const SNAPSHOT_MAP: Record<NutrientKey, keyof FoodLogEntry> = {
   transFat: 'transFatSnapshot',
   cholesterol: 'cholesterolSnapshot',
   sodium: 'sodiumSnapshot',
-};
+  calcium: 'calciumSnapshot',
+} as const satisfies Record<NutrientKey, keyof FoodLogEntry>;
+
+export function getNutrientUnit(key: NutrientKey): 'kcal' | 'mg' | 'g' {
+  if (key === 'calories') return 'kcal';
+  return key === 'cholesterol' || key === 'sodium' || key === 'calcium' ? 'mg' : 'g';
+}
 
 // ─── Single nutrient calculation ─────────────────────────────────────
 export function calculateNutrient(
@@ -58,7 +64,7 @@ export function calculateAllNutrients(
 export function buildLogSnapshot(
   food: FoodItem,
   quantity: number,
-): Pick<FoodLogEntry, 'calorieSnapshot' | 'proteinSnapshot' | 'carbohydrateSnapshot' | 'fatSnapshot' | 'fibreSnapshot' | 'sugarSnapshot' | 'addedSugarsSnapshot' | 'saturatedFatSnapshot' | 'transFatSnapshot' | 'cholesterolSnapshot' | 'sodiumSnapshot'> {
+): Pick<FoodLogEntry, 'calorieSnapshot' | 'proteinSnapshot' | 'carbohydrateSnapshot' | 'fatSnapshot' | 'fibreSnapshot' | 'sugarSnapshot' | 'addedSugarsSnapshot' | 'saturatedFatSnapshot' | 'transFatSnapshot' | 'cholesterolSnapshot' | 'sodiumSnapshot' | 'calciumSnapshot'> {
   const nutrients = calculateAllNutrients(food, quantity);
   return {
     calorieSnapshot: nutrients.calories,
@@ -72,6 +78,7 @@ export function buildLogSnapshot(
     transFatSnapshot: nutrients.transFat,
     cholesterolSnapshot: nutrients.cholesterol,
     sodiumSnapshot: nutrients.sodium,
+    calciumSnapshot: nutrients.calcium,
   };
 }
 
@@ -107,6 +114,7 @@ export function aggregateDailyNutrients(entries: FoodLogEntry[]): DailyNutrients
     transFat: aggregateNutrient(entries, 'transFatSnapshot'),
     cholesterol: aggregateNutrient(entries, 'cholesterolSnapshot'),
     sodium: aggregateNutrient(entries, 'sodiumSnapshot'),
+    calcium: aggregateNutrient(entries, 'calciumSnapshot'),
   };
 }
 
@@ -204,10 +212,10 @@ export function isDateEditable(dateKey: string, todayKey = getTodayKey()): boole
 
 // ─── Rounding ────────────────────────────────────────────────────────
 export function roundDisplay(value: number): number {
-  return value < 0 ? Math.ceil(value - 0.5 + Number.EPSILON) : Math.floor(value + 0.5 - Number.EPSILON);
+  return Math.round(value * 10) / 10;
 }
 
-export function roundProtein(value: number): string { return (Math.round(value * 10) / 10).toFixed(1); }
+export function roundProtein(value: number): string { return roundDisplay(value).toFixed(1); }
 
 // ─── Unit label ──────────────────────────────────────────────────────
 export function getUnitLabel(measurementType: MeasurementType): string {

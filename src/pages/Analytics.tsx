@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import {
   getTodayKey, addDays, roundDisplay, formatAnalyticsDate,
-  aggregateDailyNutrients, getDaysInRange,
+  aggregateDailyNutrients, getDaysInRange, getNutrientUnit,
   calculateBMI, getBMICategory, calculateMaintenanceCalories,
 } from '../utils/calculations';
 import type { NutrientKey } from '../utils/calculations';
@@ -89,6 +89,7 @@ export default function Analytics() {
         transFat: qualifies ? nutrients.transFat.total : 0,
         cholesterol: qualifies ? nutrients.cholesterol.total : 0,
         sodium: qualifies ? nutrients.sodium.total : 0,
+        calcium: nutrients.calcium.count > 0 ? nutrients.calcium.total : null,
         hasData: qualifies,
       };
     });
@@ -254,6 +255,7 @@ export default function Analytics() {
                 <option value="transFat">Trans Fat</option>
                 <option value="cholesterol">Cholesterol</option>
                 <option value="sodium">Sodium</option>
+                <option value="calcium">Calcium</option>
               </select>
               <div className="card card-teal" style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -268,7 +270,7 @@ export default function Analytics() {
                       stroke="#4DD9C5"
                       strokeWidth={2}
                       dot={false}
-                      name={`${selectedNutrient} (${selectedNutrient === 'cholesterol' || selectedNutrient === 'sodium' ? 'mg' : 'g'})`}
+                      name={`${selectedNutrient} (${getNutrientUnit(selectedNutrient)})`}
                     />
                   </LineChart>
                 </ResponsiveContainer>

@@ -80,6 +80,7 @@ export default function WeeklyReportModal({ open, onClose, report, loading }: We
                         <MiniStat label="Fat" value={`${roundDisplay(day.fat)} g`} />
                         <MiniStat label="Fibre" value={day.nutrients.fibre.count > 0 ? `${roundDisplay(day.nutrients.fibre.total)} g` : '–'} />
                         <MiniStat label="Sugar" value={day.nutrients.sugar.count > 0 ? `${roundDisplay(day.nutrients.sugar.total)} g` : '–'} />
+                        <MiniStat label="Calcium" value={day.nutrients.calcium.count > 0 ? `${roundDisplay(day.nutrients.calcium.total)} mg` : '–'} />
                         <MiniStat label="Water" value={`${day.waterMl} ml`} accent />
                       </div>
                     )}

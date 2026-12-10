@@ -4,6 +4,7 @@ import { db, scheduleCloudSync } from '../db';
 import type { DailyNote, ExerciseLogEntry, FoodItem, FoodLogEntry, UserProfile, WaterLogEntry, WeightEntry, ReminderSettings } from '../types';
 import { loadSyncTombstones, mergeSyncTombstones, saveSyncTombstones, type SyncTombstones } from './syncMetadata';
 import { addDays, getTodayKey } from '../utils/calculations';
+import { mergeSyncedProfile } from '../utils/profileSync';
 
 const GOOGLE_IOS_CLIENT_ID = '179527011420-aifppnm2qclncu9j714m4oqrkd3pd9ai.apps.googleusercontent.com';
 const GOOGLE_SHEETS_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -23,11 +24,11 @@ interface SheetsSnapshot {
 }
 
 const TABLE_COLUMNS = {
-  foodItems: ['id', 'name', 'foodType', 'parentFoodId', 'childMultiplier', 'childNameSuffix', 'isTemp', 'isDeleted', 'deletedOn', 'measurementType', 'calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium', 'recipeIngredients', 'defaultServingWeightGrams', 'isWater', 'isActive', 'createdAt', 'updatedAt'],
-  foodLogs: ['id', 'foodItemId', 'foodNameSnapshot', 'measurementType', 'quantity', 'unit', 'calorieSnapshot', 'proteinSnapshot', 'carbohydrateSnapshot', 'fatSnapshot', 'fibreSnapshot', 'sugarSnapshot', 'addedSugarsSnapshot', 'saturatedFatSnapshot', 'transFatSnapshot', 'cholesterolSnapshot', 'sodiumSnapshot', 'fluidAmountMl', 'tempFoodData', 'dateKey', 'loggedAt', 'updatedAt', 'notes'],
+  foodItems: ['id', 'name', 'foodType', 'parentFoodId', 'childMultiplier', 'childNameSuffix', 'isTemp', 'isDeleted', 'deletedOn', 'measurementType', 'calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium', 'recipeIngredients', 'defaultServingWeightGrams', 'isWater', 'isActive', 'createdAt', 'updatedAt', 'calcium'],
+  foodLogs: ['id', 'foodItemId', 'foodNameSnapshot', 'measurementType', 'quantity', 'unit', 'calorieSnapshot', 'proteinSnapshot', 'carbohydrateSnapshot', 'fatSnapshot', 'fibreSnapshot', 'sugarSnapshot', 'addedSugarsSnapshot', 'saturatedFatSnapshot', 'transFatSnapshot', 'cholesterolSnapshot', 'sodiumSnapshot', 'fluidAmountMl', 'tempFoodData', 'dateKey', 'loggedAt', 'updatedAt', 'notes', 'calciumSnapshot'],
   waterLogs: ['id', 'amountMl', 'dateKey', 'loggedAt', 'updatedAt', 'notes'],
   weightEntries: ['id', 'weightKg', 'dateKey', 'loggedAt'],
-  profile: ['id', 'age', 'sex', 'heightCm', 'currentWeightKg', 'targetWeightKg', 'dailyCalorieTarget', 'dailyWaterTargetMl', 'weightLossGoalKgPerWeek', 'calorieTolerance', 'orangeThresholdPercentage', 'personalInfoUpdatedAt', 'targetsUpdatedAt', 'personalNotes', 'importantDates', 'createdAt', 'updatedAt'],
+  profile: ['id', 'age', 'sex', 'heightCm', 'currentWeightKg', 'targetWeightKg', 'dailyCalorieTarget', 'dailyWaterTargetMl', 'weightLossGoalKgPerWeek', 'calorieTolerance', 'orangeThresholdPercentage', 'personalInfoUpdatedAt', 'targetsUpdatedAt', 'personalNotes', 'importantDates', 'createdAt', 'updatedAt', 'tabletLastDone'],
   reminderSettings: ['id', 'enabled', 'reminders', 'lastNotificationDate', 'lastNotificationTime'],
   exerciseLogs: ['id', 'name', 'caloriesBurned', 'dateKey', 'loggedAt', 'updatedAt'],
   dailyNotes: ['dateKey', 'note', 'perfect', 'updatedAt'],
@@ -86,7 +87,7 @@ function parseRows<T>(values: unknown[][] | undefined, keys: readonly string[], 
 }
 
 function titleRange(title: string): string {
-  return `'${title.replaceAll("'", "''")}'!A:Z`;
+  return `'${title.replaceAll("'", "''")}'!A:${title === TAB_NAMES.foodItems ? 'AB' : 'Z'}`;
 }
 
 function titleCellRange(title: string): string {
@@ -148,13 +149,21 @@ async function findOrCreateSpreadsheet(token: string): Promise<string> {
 }
 
 async function ensureRequiredTabs(token: string, spreadsheetId: string): Promise<void> {
-  const book = await googleRequest<{ sheets?: { properties?: { title?: string } }[] }>(
-    `${SPREADSHEETS_API}/${spreadsheetId}?fields=sheets.properties.title`, token,
+  const book = await googleRequest<{ sheets?: { properties: { title: string; sheetId: number; gridProperties: { columnCount: number } } }[] }>(
+    `${SPREADSHEETS_API}/${spreadsheetId}?fields=sheets(properties(title,sheetId,gridProperties(columnCount)))`, token,
   );
-  const existing = new Set((book.sheets ?? []).map(sheet => sheet.properties?.title).filter(Boolean));
-  const missing = Object.values(TAB_NAMES).filter(title => !existing.has(title));
-  if (missing.length) await googleRequest(`${SPREADSHEETS_API}/${spreadsheetId}:batchUpdate`, token, {
-    method: 'POST', body: JSON.stringify({ requests: missing.map(title => ({ addSheet: { properties: { title } } })) }),
+  const existing = new Map((book.sheets ?? []).map(({ properties }) => [properties.title, properties]));
+  const minimumFoodColumns = TABLE_COLUMNS.foodItems.length;
+  const requests = Object.values(TAB_NAMES).filter(title => !existing.has(title)).map(title => ({
+    addSheet: { properties: { title, gridProperties: { columnCount: title === TAB_NAMES.foodItems ? minimumFoodColumns : 26 } } },
+  }));
+  const foodItems = existing.get(TAB_NAMES.foodItems);
+  const extraColumns = foodItems ? minimumFoodColumns - foodItems.gridProperties.columnCount : 0;
+  const widenFoodItems = foodItems && extraColumns > 0
+    ? [{ appendDimension: { sheetId: foodItems.sheetId, dimension: 'COLUMNS', length: extraColumns } }]
+    : [];
+  if (requests.length || widenFoodItems.length) await googleRequest(`${SPREADSHEETS_API}/${spreadsheetId}:batchUpdate`, token, {
+    method: 'POST', body: JSON.stringify({ requests: [...requests, ...widenFoodItems] }),
   });
 }
 
@@ -180,7 +189,9 @@ function isFreshInstall(snapshot: SheetsSnapshot): boolean {
     snapshot.profile.age === null && snapshot.profile.sex === null && snapshot.profile.heightCm === null &&
     snapshot.profile.currentWeightKg === null && snapshot.profile.targetWeightKg === null &&
     snapshot.profile.dailyCalorieTarget === 1500 && snapshot.profile.dailyWaterTargetMl === 2500 &&
-    snapshot.profile.calorieTolerance === 100 && snapshot.profile.orangeThresholdPercentage === 110 && !snapshot.profile.personalNotes
+    snapshot.profile.calorieTolerance === 100 && snapshot.profile.orangeThresholdPercentage === 110 &&
+    !snapshot.profile.personalNotes && !snapshot.profile.tabletLastDone &&
+    !snapshot.profile.importantDates?.some(entry => entry.lastDone || entry.nextOn)
   );
   const remindersAreDefaults = !snapshot.reminderSettings || snapshot.reminderSettings.enabled === false;
   return snapshot.foodLogs.length === 0 && snapshot.waterLogs.length === 0 && snapshot.weightEntries.length === 0 &&
@@ -340,10 +351,10 @@ async function writeDailyNotes(token: string, spreadsheetId: string, notes: Dail
 async function writeSpreadsheet(token: string, spreadsheetId: string, snapshot: SheetsSnapshot, previous: SheetsSnapshot): Promise<void> {
   const tables = recordsForWrite(snapshot);
   const dailyTitles = new Set<string>([TAB_NAMES.foodLogs, TAB_NAMES.waterLogs, TAB_NAMES.weightEntries, TAB_NAMES.exerciseLogs, TAB_NAMES.dailyNotes]);
-  const data = tables.filter(table => !dailyTitles.has(table.title)).map(table => ({
+  const data = tables.filter(table => table.title !== TAB_NAMES.dailyNotes).map(table => ({
     range: titleCellRange(table.title),
     majorDimension: 'ROWS',
-    values: rowsFor(table.columns, table.rows as Record<string, unknown>[]),
+    values: rowsFor(table.columns, dailyTitles.has(table.title) ? [] : table.rows as Record<string, unknown>[]),
   }));
   await googleRequest(`${SPREADSHEETS_API}/${spreadsheetId}/values:batchUpdate`, token, {
     method: 'POST',
@@ -393,7 +404,7 @@ function mergeSnapshots(local: SheetsSnapshot, remote: SheetsSnapshot): SheetsSn
     foodLogs: mergeDailyRecords(local.foodLogs, remote.foodLogs, tombstones.foodLogs ?? []),
     waterLogs: mergeDailyRecords(local.waterLogs, remote.waterLogs, tombstones.waterLogs ?? []),
     weightEntries: mergeRecords(local.weightEntries, remote.weightEntries, tombstones.weightEntries ?? []),
-    profile: local.profile?.updatedAt && remote.profile?.updatedAt && remote.profile.updatedAt > local.profile.updatedAt ? remote.profile : local.profile ?? remote.profile,
+    profile: mergeSyncedProfile(local.profile, remote.profile),
     reminderSettings: local.reminderSettings ?? remote.reminderSettings,
     exerciseLogs: mergeDailyRecords(local.exerciseLogs, remote.exerciseLogs, tombstones.exerciseLogs ?? []),
     dailyNotes: mergeDailyNotes(local.dailyNotes, remote.dailyNotes),
@@ -451,7 +462,7 @@ export function startGoogleSheetsAutoSync(): () => void {
       await syncWithGoogleSheets();
       localStorage.setItem('nutritrack_google_auto_sync_date', sundayKey);
     } catch (error) {
-      console.warn('Automatic Google Sheets sync could not finish; use Sync all data in Profile to try again.', error);
+      console.warn('Automatic Google Sheets sync could not finish.', error);
     } finally { busy = false; }
   };
   void check();

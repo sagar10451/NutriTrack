@@ -191,6 +191,8 @@ export default function LogFoodModal({ open, onClose, foodItems, dateKey, onSave
                   <span className="text-right">{preview.carbohydrates !== null ? `${roundDisplay(preview.carbohydrates)} g` : 'N/A'}</span>
                   <span className="text-text-secondary">Fat</span>
                   <span className="text-right">{preview.fat !== null ? `${roundDisplay(preview.fat)} g` : 'N/A'}</span>
+                  <span className="text-text-secondary">Calcium</span>
+                  <span className="text-right">{preview.calcium !== null ? `${roundDisplay(preview.calcium)} mg` : 'N/A'}</span>
                 </div>
               </div>
             )}

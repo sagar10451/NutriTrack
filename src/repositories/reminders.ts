@@ -8,8 +8,12 @@ export async function getReminderSettings(): Promise<ReminderSettings | undefine
 export async function updateReminderSettings(updates: Partial<ReminderSettings>): Promise<void> {
   await db.transaction('rw', db.reminderSettings, async () => {
     const settings = await db.reminderSettings.toCollection().first();
+    // Delivery bookkeeping in the browser should not overwrite newer reminder settings.
+    const changes = 'enabled' in updates || 'reminders' in updates
+      ? { ...updates, updatedAt: new Date().toISOString() }
+      : updates;
     if (settings?.id) {
-      await db.reminderSettings.update(settings.id, updates);
+      await db.reminderSettings.update(settings.id, changes);
     } else {
       // The profile screen can load before first-run seeding has finished.
       await db.reminderSettings.add({
@@ -21,7 +25,7 @@ export async function updateReminderSettings(updates: Partial<ReminderSettings>)
         ],
         lastNotificationDate: null,
         lastNotificationTime: null,
-        ...updates,
+        ...changes,
       });
     }
   });

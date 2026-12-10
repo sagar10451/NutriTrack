@@ -31,7 +31,19 @@ The Vercel Hobby plan is intended for personal, non-commercial use. Keep the pro
 
 The web app uses Supabase Auth and a per-account Postgres JSONB snapshot, while Dexie IndexedDB remains the local cache. Create the `user_app_data` table and row-level-security policies by running `supabase/schema.sql` in the Supabase SQL Editor. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for local development and in Vercel Project Settings → Environment Variables. The anon key is intended for browser use; never expose a Supabase service-role key in the frontend.
 
-The Supabase Free plan has quotas and does not include automatic database backups. JSON export remains available in Profile & Settings. Do not upgrade the Supabase or Vercel plan if keeping costs at $0 is required; usage restrictions are preferable to paid usage.
+The Supabase Free plan has quotas and does not include automatic database backups. Do not upgrade the Supabase or Vercel plan if keeping costs at $0 is required; usage restrictions are preferable to paid usage.
+
+### iPhone Home Screen notifications
+
+NutriTrack can deliver reminders while the Home Screen web app is closed on iOS 16.4 and later. The native iOS build continues to use local notifications.
+
+1. In the Supabase SQL Editor, run `supabase/schema.sql` if needed, then run `supabase/web-push.sql`.
+2. Generate Web Push keys with `npx --yes web-push@3.6.7 generate-vapid-keys --json`. In Vercel, set `VITE_WEB_PUSH_PUBLIC_KEY` to the generated public key and redeploy the frontend.
+3. In Supabase Edge Function Secrets, set `WEB_PUSH_PUBLIC_KEY` to the same public key, `WEB_PUSH_PRIVATE_KEY` to the generated private key, and `WEB_PUSH_SUBJECT` to a contact URI such as `mailto:you@example.com`. Generate a random scheduler secret with `openssl rand -hex 32` and save it as `WEB_PUSH_CRON_SECRET`. Keep the private key and scheduler secret out of Vercel’s frontend variables and Git.
+4. Deploy the sender with `supabase functions deploy send-web-reminders --project-ref YOUR_PROJECT_REF`. The function checks the scheduler secret. In Supabase Vault, store the same secret as `web_push_cron_secret` and your project URL as `web_push_project_url`. Then run `supabase/web-push-cron.sql` in the SQL Editor.
+5. Open NutriTrack from its iPhone Home Screen icon and go to **Profile → Reminders**. Turn on **Enable reminders**, tap **Enable device notifications**, and allow the iOS prompt. Set a reminder a few minutes ahead, let the change sync, then close the app to verify delivery on the Lock Screen.
+
+Reminders use the time zone of each subscribed device. Web quarterly reminders run in January, April, July, and October, and six-month reminders run in January and July. A day that exceeds the length of a month uses its last day. Supabase Cron checks every minute and uses at most 44,640 scheduled Edge Function calls in a 31-day month. [Supabase Edge Function quota](https://supabase.com/docs/guides/platform/manage-your-usage/edge-function-invocations)
 
 ## Technology Stack
 
@@ -84,7 +96,7 @@ The Supabase Free plan has quotas and does not include automatic database backup
 - Calorie status thresholds (green tolerance ±100 kcal, orange at 110%)
 - Weight history with dated entries
 - Reminder configuration (10:00 AM, 2:00 PM, 9:00 PM — each independently toggleable)
-- Data export (full JSON backup) and import with validation
+- Important-date reminders at 11:15 AM, from seven days before through the due date
 - BMI calculation (estimate, not a diagnosis)
 
 ### Nutritional Calculation Engine
@@ -97,15 +109,13 @@ The Supabase Free plan has quotas and does not include automatic database backup
 
 ## Data Storage
 
-All data is stored in your browser's **IndexedDB** via Dexie.js. No server, no account, no internet required.
-
-**Important:** Clearing your browser's site data will delete all records. Use the Export function in Profile & Settings to create backups regularly.
+NutriTrack writes records to **IndexedDB** via Dexie.js and syncs saved records to Supabase for the signed-in web account. Local preview saves only to the current browser. Clearing site data removes the local copy, including edits that have yet to sync.
 
 Stored entities:
 - Food items (library)
 - Food log entries (with nutritional snapshots)
 - Water log entries
-- User profile and targets
+- User profile, targets, important dates, and last tablet completion
 - Weight history
 - Reminder settings
 

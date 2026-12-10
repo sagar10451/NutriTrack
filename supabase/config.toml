@@ -1,0 +1,4 @@
+project_id = "nutritrack"
+
+[functions.send-web-reminders]
+verify_jwt = false

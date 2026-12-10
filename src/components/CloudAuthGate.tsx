@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { Session } from '@supabase/supabase-js';
 import { allowCachedOfflineSession, clearRemoteSyncSession, initializeRemoteSync, refreshAuthenticatedData } from '../services/remoteSync';
 import { isSupabaseConfigured, supabase } from '../services/supabase';
+import { disconnectWebPush, refreshWebPushDevice } from '../services/webPush';
 
 interface AuthContextValue {
   session: Session | null;
@@ -76,6 +77,31 @@ export default function CloudAuthGate({ children }: Props) {
     };
   }, [syncReady, session?.user.id]);
 
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId || !syncReady) return;
+    const refreshDevice = () => {
+      if (navigator.onLine && document.visibilityState === 'visible') {
+        void refreshWebPushDevice(userId).catch(() => console.warn('Could not refresh this device’s notification settings.'));
+      }
+    };
+    refreshDevice();
+    document.addEventListener('visibilitychange', refreshDevice);
+    window.addEventListener('online', refreshDevice);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshDevice);
+      window.removeEventListener('online', refreshDevice);
+    };
+  }, [syncReady, session?.user.id]);
+
+  const signOut = async () => {
+    if (session) {
+      await disconnectWebPush(session.user.id).catch(() => console.warn('Could not disconnect this device from Web Push.'));
+    }
+    clearRemoteSyncSession();
+    await supabase?.auth.signOut();
+  };
+
   if (Capacitor.isNativePlatform()) return <AuthContext.Provider value={{ session: null, signOut: async () => undefined }}>{children}</AuthContext.Provider>;
   if (!isSupabaseConfigured) return <AuthContext.Provider value={{ session: null, signOut: async () => undefined }}>
     <div className="border-b border-warning-yellow/30 bg-warning-yellow/10 px-4 py-2 text-center text-xs text-warning-yellow" role="status">
@@ -86,11 +112,11 @@ export default function CloudAuthGate({ children }: Props) {
   if (!authReady) return <LoadingMessage>Checking your account…</LoadingMessage>;
   if (session && !syncReady) return <LoadingMessage>
     <span>{syncError || 'Syncing your data…'}</span>
-    {syncError && <div className="mt-4 flex justify-center gap-2"><button className="btn btn-primary" onClick={() => setSyncAttempt(value => value + 1)}>Try again</button><button className="btn btn-secondary" onClick={() => { void supabase?.auth.signOut(); }}>Sign out</button></div>}
+    {syncError && <div className="mt-4 flex justify-center gap-2"><button className="btn btn-primary" onClick={() => setSyncAttempt(value => value + 1)}>Try again</button><button className="btn btn-secondary" onClick={() => { void signOut(); }}>Sign out</button></div>}
   </LoadingMessage>;
 
   if (!session) return <SignInScreen />;
-  return <AuthContext.Provider value={{ session, signOut: async () => { clearRemoteSyncSession(); await supabase!.auth.signOut(); } }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ session, signOut }}>{children}</AuthContext.Provider>;
 }
 
 function LoadingMessage({ children }: { children: ReactNode }) {

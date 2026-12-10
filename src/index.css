@@ -87,6 +87,17 @@ html {
 .card-blue { --card-accent: 98, 182, 255; }
 .card-amber { --card-accent: 255, 199, 102; }
 .card-rose { --card-accent: 255, 115, 157; }
+
+.tablet-reminder {
+  border-color: rgb(var(--card-accent) / 55%);
+  box-shadow: 0 0 18px rgb(var(--card-accent) / 25%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tablet-reminder { animation: tablet-reminder-glow 2.8s ease-in-out infinite alternate; }
+}
+@keyframes tablet-reminder-glow {
+  to { box-shadow: 0 0 26px rgb(var(--card-accent) / 44%); }
+}
 .card-lime { --card-accent: 164, 216, 137; }
 
 .card-warning {
@@ -253,18 +264,20 @@ html {
   touch-action: pan-y;
 }
 
-/* Keep the food form inside the visible viewport and scroll only its fields. */
-.modal-overlay.food-form-overlay {
+/* Fit dialogs that need to stay clear of the phone's screen edges. */
+.modal-overlay.safe-area-modal-overlay {
   max-height: 100dvh;
   padding: calc(0.75rem + env(safe-area-inset-top, 0px))
            calc(1rem + env(safe-area-inset-right, 0px))
            calc(0.75rem + env(safe-area-inset-bottom, 0px))
            calc(1rem + env(safe-area-inset-left, 0px));
 }
+.safe-area-modal-overlay > .modal-content {
+  max-height: 100%;
+}
 .modal-content.food-form-modal {
   display: flex;
   flex-direction: column;
-  max-height: 100%;
   overflow: hidden;
 }
 .food-form-fields {

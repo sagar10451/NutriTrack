@@ -1,16 +1,18 @@
 import { useState, useEffect } from 'react';
-import { Save, Plus, Pencil, Trash2, Bell, Scale, RefreshCw, AlertTriangle, CalendarPlus, CalendarDays, ChevronDown } from 'lucide-react';
+import { Save, Plus, Pencil, Trash2, Bell, Scale, AlertTriangle, CalendarPlus, CalendarDays, ChevronDown } from 'lucide-react';
 import { useProfile } from '../hooks/useProfile';
 import { validateAge, validateHeight, validateWeight, parseOptionalNumber } from '../utils/validation';
 import { addWeightEntry, getAllWeightEntries, deleteWeightEntry } from '../repositories/weightEntries';
-import { getAllFoodItems, reactivateFoodItem } from '../repositories/foodItems';
 import { getTodayKey, calculateBMI, getBMICategory, calculateMaintenanceCalories, calculateDailyCalorieTarget, isDateEditable } from '../utils/calculations';
 import { getReminderSettings, updateReminderSettings } from '../repositories/reminders';
 import { requestNotificationPermission, hasNotificationSupport, startReminderService, stopReminderService, rescheduleReminders } from '../services/notifications';
-import { syncWithGoogleSheets } from '../services/googleSheetsSync';
 import Toast from '../components/Toast';
-import type { FoodItem, WeightEntry, ReminderSettings, Reminder, ImportantDateEntry } from '../types';
+import type { WeightEntry, ReminderSettings, Reminder, ImportantDateEntry } from '../types';
 import { useCloudAuth } from '../components/CloudAuthGate';
+import WebPushSettings from '../components/WebPushSettings';
+import ImportantDateEditor from '../components/ImportantDateEditor';
+import { isWebPushConfigured } from '../services/webPush';
+import { refreshAuthenticatedData } from '../services/remoteSync';
 
 const IMPORTANT_DATE_ITEMS = [
   'Hair cut', 'Beard', 'Bike service', 'Car service', 'Bike insurance', 'Car insurance',
@@ -44,6 +46,7 @@ export default function ProfileSettings() {
   const [personalNotes, setPersonalNotes] = useState('');
   const [importantDates, setImportantDates] = useState<ImportantDateEntry[]>(IMPORTANT_DATE_ITEMS.map(item => ({ item, lastDone: '', nextOn: '' })));
   const [showImportantDates, setShowImportantDates] = useState(false);
+  const [editingDate, setEditingDate] = useState<{ item: string; field: 'lastDone' | 'nextOn'; value: string } | null>(null);
 
   // Weight history
   const [weightEntries, setWeightEntries] = useState<WeightEntry[]>([]);
@@ -56,10 +59,6 @@ export default function ProfileSettings() {
   const [reminderSettings, setReminderSettings] = useState<ReminderSettings | null>(null);
   const [remindersBusy, setRemindersBusy] = useState(false);
   const [notificationHelp, setNotificationHelp] = useState<string | null>(null);
-  const [googleSyncBusy, setGoogleSyncBusy] = useState(false);
-  const [googleSyncStatus, setGoogleSyncStatus] = useState('Sync your food, meal, water, weight, and profile data to Google Sheets for recovery.');
-  const [recoverableFoods, setRecoverableFoods] = useState<FoodItem[]>([]);
-  const [selectedRecoveryIds, setSelectedRecoveryIds] = useState<number[]>([]);
 
   useEffect(() => {
     if (profile) {
@@ -169,9 +168,15 @@ export default function ProfileSettings() {
 
   const updateImportantDate = async (item: string, field: 'lastDone' | 'nextOn', value: string) => {
     const updated = importantDates.map(entry => entry.item === item ? { ...entry, [field]: value } : entry);
-    setImportantDates(updated);
     await updateProfile({ importantDates: updated });
-    await rescheduleReminders();
+    setImportantDates(updated);
+    try {
+      if (isWebPushConfigured && navigator.onLine) await refreshAuthenticatedData();
+      else await rescheduleReminders();
+      setToast('Date saved');
+    } catch {
+      setToast('Date saved. Could not update notifications.');
+    }
   };
 
   // Reminders
@@ -186,6 +191,15 @@ export default function ProfileSettings() {
       const saved = await getReminderSettings();
       setReminderSettings(saved ?? null);
 
+      if (isWebPushConfigured) {
+        if (!navigator.onLine) {
+          setNotificationHelp('Saved on this device. Reconnect to sync the reminder setting.');
+          return;
+        }
+        await refreshAuthenticatedData();
+        setToast(enabled ? 'Reminders enabled' : 'Reminders turned off');
+        return;
+      }
       if (!enabled) {
         await stopReminderService();
         setToast('Reminders turned off');
@@ -234,43 +248,6 @@ export default function ProfileSettings() {
     await updateReminderSettings({ reminders });
     const saved = await getReminderSettings(); setReminderSettings(saved ?? null);
     await rescheduleReminders();
-  };
-
-  const handleGoogleSync = async () => {
-    setGoogleSyncBusy(true);
-    setGoogleSyncStatus('Connecting to Google and syncing your data…');
-    try {
-      const result = await syncWithGoogleSheets();
-      const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      setGoogleSyncStatus(`${result.restored ? 'Restored from Google Sheets' : 'Synced with Google Sheets'} at ${time}. ${result.recordCount} records available.`);
-      setToast(result.restored ? 'Data restored from Google Sheets' : 'Data synced with Google Sheets');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Google Sheets sync failed.';
-      setGoogleSyncStatus(message);
-      setToast(message);
-    } finally {
-      setGoogleSyncBusy(false);
-    }
-  };
-
-  const handleLoadRecoverableFoods = async () => {
-    setGoogleSyncBusy(true);
-    try {
-      await syncWithGoogleSheets();
-      const deleted = (await getAllFoodItems()).filter(item => item.isDeleted === true);
-      setRecoverableFoods(deleted);
-      setSelectedRecoveryIds([]);
-      setToast(deleted.length ? 'Choose foods to restore' : 'No deleted foods found in Google Sheets');
-    } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not load deleted foods');
-    } finally { setGoogleSyncBusy(false); }
-  };
-
-  const restoreSelectedFoods = async () => {
-    await Promise.all(selectedRecoveryIds.map(id => reactivateFoodItem(id)));
-    setRecoverableFoods(prev => prev.filter(item => !selectedRecoveryIds.includes(item.id!)));
-    setSelectedRecoveryIds([]);
-    setToast('Selected foods restored');
   };
 
   const bmi = profile?.heightCm && profile?.currentWeightKg
@@ -410,22 +387,22 @@ export default function ProfileSettings() {
           <ChevronDown size={18} className={`transition-transform ${showImportantDates ? 'rotate-180' : ''}`} />
         </button>
         {showImportantDates && <>
-        <p className="text-xs text-text-secondary">Set the last completed date and the next due date. With Reminders enabled, you’ll get a 10:50 AM reminder each day for the 7 days before the due date.</p>
+        <p className="text-xs text-text-secondary">Set the last completed date and the next due date. With Reminders enabled, reminders are scheduled for 11:15 AM each day, from seven days before through the due date.</p>
         <div>
           <table className="hidden w-full table-fixed text-left text-sm sm:table">
             <colgroup><col className="w-[28%]" /><col className="w-[36%]" /><col className="w-[36%]" /></colgroup>
             <thead><tr className="border-b border-border text-xs text-text-secondary"><th className="px-2 py-2 font-medium">Item</th><th className="px-2 py-2 font-medium">Last done</th><th className="px-2 py-2 font-medium">Next on</th></tr></thead>
             <tbody>{importantDates.map(entry => <tr key={entry.item} className="border-b border-border/50">
               <td className="break-words px-2 py-2 text-text-primary">{entry.item}</td>
-              <td className="min-w-0 px-2 py-2"><input className="input important-date-input px-2 text-xs" type="date" aria-label={`${entry.item} last done`} value={entry.lastDone} onChange={event => { void updateImportantDate(entry.item, 'lastDone', event.target.value); }} /></td>
-              <td className="min-w-0 px-2 py-2"><input className="input important-date-input px-2 text-xs" type="date" aria-label={`${entry.item} next on`} value={entry.nextOn} onChange={event => { void updateImportantDate(entry.item, 'nextOn', event.target.value); }} /></td>
+              <td className="min-w-0 px-2 py-2"><button type="button" className="input min-w-0 text-left px-2 text-xs" aria-label={`${entry.item} last done`} onClick={() => setEditingDate({ item: entry.item, field: 'lastDone', value: entry.lastDone })}>{entry.lastDone || 'Set date'}</button></td>
+              <td className="min-w-0 px-2 py-2"><button type="button" className="input min-w-0 text-left px-2 text-xs" aria-label={`${entry.item} next on`} onClick={() => setEditingDate({ item: entry.item, field: 'nextOn', value: entry.nextOn })}>{entry.nextOn || 'Set date'}</button></td>
             </tr>)}</tbody>
           </table>
           <div className="space-y-3 sm:hidden">
             {importantDates.map(entry => <div key={entry.item} className="rounded-xl border border-border bg-bg-elevated p-3 space-y-2">
               <p className="text-sm font-medium text-text-primary">{entry.item}</p>
-              <label className="block min-w-0 text-xs text-text-secondary">Last done<input className="input important-date-input mt-1" type="date" aria-label={`${entry.item} last done`} value={entry.lastDone} onChange={event => { void updateImportantDate(entry.item, 'lastDone', event.target.value); }} /></label>
-              <label className="block min-w-0 text-xs text-text-secondary">Next on<input className="input important-date-input mt-1" type="date" aria-label={`${entry.item} next on`} value={entry.nextOn} onChange={event => { void updateImportantDate(entry.item, 'nextOn', event.target.value); }} /></label>
+              <div className="block min-w-0 text-xs text-text-secondary">Last done<button type="button" className="input min-w-0 text-left mt-1" aria-label={`${entry.item} last done`} onClick={() => setEditingDate({ item: entry.item, field: 'lastDone', value: entry.lastDone })}>{entry.lastDone || 'Set date'}</button></div>
+              <div className="block min-w-0 text-xs text-text-secondary">Next on<button type="button" className="input min-w-0 text-left mt-1" aria-label={`${entry.item} next on`} onClick={() => setEditingDate({ item: entry.item, field: 'nextOn', value: entry.nextOn })}>{entry.nextOn || 'Set date'}</button></div>
             </div>)}
           </div>
         </div>
@@ -473,7 +450,7 @@ export default function ProfileSettings() {
       {/* Reminders */}
       <section className="card card-rose space-y-4">
         <h2 className="text-base font-semibold text-text-primary flex items-center gap-2"><Bell size={18} /> Reminders</h2>
-        {!hasNotificationSupport() && (
+        {!isWebPushConfigured && !hasNotificationSupport() && (
           <p className="text-sm text-warning-yellow">Your browser does not support notifications.</p>
         )}
         <div className="flex items-center justify-between rounded-xl bg-bg-elevated px-4 py-3">
@@ -490,6 +467,7 @@ export default function ProfileSettings() {
             <span className="settings-switch-thumb" />
           </button>
         </div>
+        {isWebPushConfigured && session && <WebPushSettings key={session.user.id} userId={session.user.id} remindersEnabled={reminderSettings?.enabled ?? false} />}
         <div className="space-y-2">
           {reminderSettings?.reminders.map((r, i) => (
             <div key={r.id ?? i} className="reminder-card rounded-xl bg-bg-elevated p-3 space-y-2">
@@ -514,24 +492,12 @@ export default function ProfileSettings() {
         {notificationHelp && <p className="text-sm text-warning-yellow">{notificationHelp}</p>}
       </section>
 
-      {/* Data Management */}
-      <section className="card card-amber space-y-4">
-        <h2 className="text-base font-semibold text-text-primary">Data Management</h2>
-        <div className="rounded-xl bg-bg-elevated p-3 space-y-3">
-          <h3 className="text-sm font-medium text-text-primary">Google Sheets backup</h3>
-          <p className="text-xs text-text-secondary" role="status">{googleSyncStatus}</p>
-          <button type="button" className="btn btn-secondary" onClick={handleGoogleSync} disabled={googleSyncBusy}>
-            <RefreshCw size={14} className={googleSyncBusy ? 'animate-spin' : ''} />
-            {googleSyncBusy ? 'Syncing…' : 'Sync all data'}
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={handleLoadRecoverableFoods} disabled={googleSyncBusy}>Recover deleted foods</button>
-          {recoverableFoods.length > 0 && <div className="space-y-2 border-t border-border pt-3">
-            <p className="text-xs text-text-secondary">Choose foods to restore. They will become active on the next sync.</p>
-            {recoverableFoods.map(food => <label key={food.id} className="flex items-center gap-2 text-sm text-text-primary"><input type="checkbox" checked={selectedRecoveryIds.includes(food.id!)} onChange={e => setSelectedRecoveryIds(ids => e.target.checked ? [...ids, food.id!] : ids.filter(id => id !== food.id))} />{food.name}{food.deletedOn ? <span className="text-xs text-text-secondary">({food.deletedOn})</span> : null}</label>)}
-            <button type="button" className="btn btn-primary btn-sm" onClick={restoreSelectedFoods} disabled={selectedRecoveryIds.length === 0}>Restore selected</button>
-          </div>}
-        </div>
-      </section>
+      {editingDate && <ImportantDateEditor
+        title={`${editingDate.item} · ${editingDate.field === 'lastDone' ? 'Last done' : 'Next on'}`}
+        value={editingDate.value}
+        onClose={() => setEditingDate(null)}
+        onSave={date => updateImportantDate(editingDate.item, editingDate.field, date)}
+      />}
 
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </div>

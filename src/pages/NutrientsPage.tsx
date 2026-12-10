@@ -7,7 +7,7 @@ const nutrients = [
   ['calories', 'Calories', 'kcal'], ['protein', 'Protein', 'g'], ['carbohydrates', 'Carbohydrates', 'g'],
   ['sugar', 'Total Sugars', 'g'], ['addedSugars', 'Added Sugars', 'g'], ['fat', 'Fat', 'g'],
   ['saturatedFat', 'Saturated Fat', 'g'], ['transFat', 'Trans Fat', 'g'], ['fibre', 'Fibre', 'g'],
-  ['cholesterol', 'Cholesterol', 'mg'], ['sodium', 'Sodium', 'mg'],
+  ['cholesterol', 'Cholesterol', 'mg'], ['sodium', 'Sodium', 'mg'], ['calcium', 'Calcium', 'mg'],
 ] as const;
 type Key = typeof nutrients[number][0];
 

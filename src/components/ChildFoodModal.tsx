@@ -48,6 +48,7 @@ export default function ChildFoodModal({ parent, onClose, onSave }: ChildFoodMod
         transFat: values.transFat === null ? null : Math.round((values.transFat + Number.EPSILON) * 10) / 10,
         cholesterol: values.cholesterol === null ? null : Math.round((values.cholesterol + Number.EPSILON) * 10) / 10,
         sodium: values.sodium === null ? null : Math.round((values.sodium + Number.EPSILON) * 10) / 10,
+        calcium: values.calcium === null ? null : Math.round((values.calcium + Number.EPSILON) * 10) / 10,
         defaultServingWeightGrams: parent.defaultServingWeightGrams,
         isActive: true,
       });
@@ -85,6 +86,7 @@ export default function ChildFoodModal({ parent, onClose, onSave }: ChildFoodMod
               <span>Protein</span><span className="text-right">{values.protein === null ? 'N/A' : `${roundDisplay(values.protein)} g`}</span>
               <span>Carbs</span><span className="text-right">{values.carbohydrates === null ? 'N/A' : `${roundDisplay(values.carbohydrates)} g`}</span>
               <span>Fat</span><span className="text-right">{values.fat === null ? 'N/A' : `${roundDisplay(values.fat)} g`}</span>
+              <span>Calcium</span><span className="text-right">{values.calcium === null ? 'N/A' : `${roundDisplay(values.calcium)} mg`}</span>
             </div>
           )}
           <div className="flex justify-end gap-3">

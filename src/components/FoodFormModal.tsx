@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Modal from './Modal';
 import type { FoodItem, MeasurementType } from '../types';
 import { validateFoodName, validateNutrientValue, parseOptionalNumber } from '../utils/validation';
-import { getNutrientBasis } from '../utils/calculations';
+import { getNutrientBasis, NUTRIENT_KEYS } from '../utils/calculations';
 
 interface FoodFormModalProps {
   open: boolean;
@@ -27,11 +27,12 @@ interface FormState {
   transFat: string;
   cholesterol: string;
   sodium: string;
+  calcium: string;
 }
 
 const emptyForm: FormState = {
   name: '', foodType: 'solid', measurementType: 'quantity', calories: '', protein: '',
-  carbohydrates: '', fat: '', fibre: '', sugar: '', addedSugars: '', saturatedFat: '', transFat: '', cholesterol: '', sodium: '',
+  carbohydrates: '', fat: '', fibre: '', sugar: '', addedSugars: '', saturatedFat: '', transFat: '', cholesterol: '', sodium: '', calcium: '',
 };
 
 export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodFormModalProps) {
@@ -56,6 +57,7 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
         transFat: editItem.transFat != null ? String(editItem.transFat) : '',
         cholesterol: editItem.cholesterol != null ? String(editItem.cholesterol) : '',
         sodium: editItem.sodium != null ? String(editItem.sodium) : '',
+        calcium: editItem.calcium != null ? String(editItem.calcium) : '',
       });
     } else {
       setForm(emptyForm);
@@ -71,7 +73,7 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
   const validate = (): boolean => {
     const e: Record<string, string | null> = {};
     e.name = validateFoodName(form.name);
-    for (const field of ['calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium'] as const) {
+    for (const field of NUTRIENT_KEYS) {
       e[field] = validateNutrientValue(form[field]);
     }
     setErrors(e);
@@ -97,6 +99,7 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
         transFat: parseOptionalNumber(form.transFat),
         cholesterol: parseOptionalNumber(form.cholesterol),
         sodium: parseOptionalNumber(form.sodium),
+        calcium: parseOptionalNumber(form.calcium),
         defaultServingWeightGrams: null,
         isWater: false,
         isActive: true,
@@ -121,6 +124,7 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
     { key: 'transFat' as const, label: 'Trans Fat (g)' },
     { key: 'cholesterol' as const, label: 'Cholesterol (mg)' },
     { key: 'sodium' as const, label: 'Sodium (mg)' },
+    { key: 'calcium' as const, label: 'Calcium (mg)' },
   ];
 
   const basis = getNutrientBasis(form.measurementType);
@@ -132,7 +136,7 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
       open={open}
       onClose={onClose}
       title={editItem ? 'Edit Food Item' : 'Add Food Item'}
-      overlayClassName="food-form-overlay"
+      overlayClassName="safe-area-modal-overlay"
       contentClassName="food-form-modal"
     >
       <div className="food-form-fields space-y-4">

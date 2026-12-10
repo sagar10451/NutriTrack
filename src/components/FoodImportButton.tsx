@@ -47,7 +47,7 @@ export default function FoodImportButton({ allItems, count, addFoodItem, updateF
           : null;
       if (!records) throw new Error('The file must contain a JSON list of foods.');
 
-      const nutrientFields = ['calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium'] as const;
+      const nutrientFields = ['calories', 'protein', 'carbohydrates', 'fat', 'fibre', 'sugar', 'addedSugars', 'saturatedFat', 'transFat', 'cholesterol', 'sodium', 'calcium'] as const;
       const seenNames = new Set<string>();
       const incoming: NewFoodItem[] = [];
       let skippedSpecial = 0;
@@ -62,7 +62,7 @@ export default function FoodImportButton({ allItems, count, addFoodItem, updateF
           throw new Error(`“${name}” needs measurementType set to grams, millilitres, or quantity.`);
         }
         for (const field of nutrientFields) {
-          if (field === 'addedSugars' && row[field] == null) continue;
+          if ((field === 'addedSugars' || field === 'calcium') && row[field] == null) continue;
           if (typeof row[field] !== 'number' || !Number.isFinite(row[field]) || row[field] < 0) {
             throw new Error(`“${name}” needs a valid, non-negative number for ${field}.`);
           }
@@ -87,6 +87,7 @@ export default function FoodImportButton({ allItems, count, addFoodItem, updateF
           transFat: row.transFat as number,
           cholesterol: row.cholesterol as number,
           sodium: row.sodium as number,
+          ...(Object.hasOwn(row, 'calcium') ? { calcium: (row.calcium as number | null) ?? null } : {}),
           defaultServingWeightGrams: (row.defaultServingWeightGrams as number | null | undefined) ?? null,
           isWater: false,
           isActive: true,

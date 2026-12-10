@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, Search } from 'lucide-react';
 import Modal from './Modal';
 import type { FoodItem } from '../types';
-import { calculateAllNutrients, roundDisplay } from '../utils/calculations';
+import { calculateAllNutrients, NUTRIENT_KEYS, roundDisplay, type NutrientKey } from '../utils/calculations';
 
 type Ingredient = { foodItemId: number; quantity: number };
 export default function BuildMealModal({ open, onClose, items, editItem, onSave }: {
@@ -23,12 +23,11 @@ export default function BuildMealModal({ open, onClose, items, editItem, onSave 
     setIngredients(prev => [...prev, { foodItemId: food.id!, quantity: 1 }]); setAmounts(prev => ({ ...prev, [food.id!]: '' }));
   };
   const total = useMemo(() => {
-    const sum: Record<string, number | null> = { calories: 0, protein: 0, carbohydrates: 0, fat: 0, saturatedFat: 0, transFat: 0, fibre: 0, sugar: 0, addedSugars: 0, cholesterol: 0, sodium: 0 };
-    const keys = { calories: 'calories', protein: 'protein', carbohydrates: 'carbohydrates', fat: 'fat', saturatedFat: 'saturatedFat', transFat: 'transFat', fibre: 'fibre', sugar: 'sugar', addedSugars: 'addedSugars', cholesterol: 'cholesterol', sodium: 'sodium' } as const;
+    const sum = Object.fromEntries(NUTRIENT_KEYS.map(key => [key, 0])) as Record<NutrientKey, number | null>;
     for (const entry of ingredients) {
       const food = parents.find(item => item.id === entry.foodItemId); if (!food) continue;
       const values = calculateAllNutrients(food, Number(amounts[entry.foodItemId] ?? entry.quantity));
-      for (const key of Object.keys(keys) as (keyof typeof keys)[]) sum[key] = sum[key] === null || values[key] === null ? null : (sum[key] ?? 0) + (values[key] ?? 0);
+      for (const key of NUTRIENT_KEYS) sum[key] = sum[key] === null || values[key] === null ? null : (sum[key] ?? 0) + (values[key] ?? 0);
     }
     return sum;
   }, [ingredients, amounts, parents]);
@@ -40,7 +39,7 @@ export default function BuildMealModal({ open, onClose, items, editItem, onSave 
     const mealName = `Create your own(${description})`;
     setSaving(true);
     try {
-      await onSave({ name: mealName, foodType: 'solid', measurementType: 'quantity', calories: total.calories, protein: total.protein, carbohydrates: total.carbohydrates, fat: total.fat, saturatedFat: total.saturatedFat, transFat: total.transFat, fibre: total.fibre, sugar: total.sugar, addedSugars: total.addedSugars, cholesterol: total.cholesterol, sodium: total.sodium, defaultServingWeightGrams: null, recipeIngredients: ingredients.map(item => ({ ...item, quantity: Number(amounts[item.foodItemId]) })), isTemp: false, isDeleted: false, deletedOn: null, isWater: false, isActive: true }, editItem?.id);
+      await onSave({ name: mealName, foodType: 'solid', measurementType: 'quantity', ...total, defaultServingWeightGrams: null, recipeIngredients: ingredients.map(item => ({ ...item, quantity: Number(amounts[item.foodItemId]) })), isTemp: false, isDeleted: false, deletedOn: null, isWater: false, isActive: true }, editItem?.id);
       onClose();
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save meal.'); }
     finally { setSaving(false); }
@@ -58,7 +57,7 @@ export default function BuildMealModal({ open, onClose, items, editItem, onSave 
         <div><p className="text-sm font-medium text-text-primary">Your ingredients</p><p className="text-xs text-text-secondary">Enter the amount beside each food. Its saved unit is shown automatically.</p></div>
         {ingredients.map(entry => { const food = parents.find(item => item.id === entry.foodItemId); if (!food) return null; const unit = food.measurementType === 'grams' ? 'g' : food.measurementType === 'millilitres' ? 'ml' : 'item'; return <div key={entry.foodItemId} className="grid grid-cols-[minmax(0,1fr)_4.25rem_1.5rem_auto] items-center gap-1 rounded-xl bg-bg-elevated p-2"><span className="min-w-0 truncate text-sm font-medium">{food.name}</span><input aria-label={`${food.name} amount`} className="input w-full px-1 text-center" type="number" min="0.1" step="any" placeholder="Amount" value={amounts[entry.foodItemId] ?? ''} onChange={e => setAmounts(prev => ({ ...prev, [entry.foodItemId]: e.target.value }))}/><span className="text-xs text-text-secondary">{unit}</span><button className="btn-ghost p-1 text-danger" onClick={() => setIngredients(prev => prev.filter(item => item.foodItemId !== entry.foodItemId))} aria-label={`Remove ${food.name}`}><Trash2 size={15}/></button></div>; })}
       </div>
-      {ingredients.length > 0 && (amountsComplete ? <div className="rounded-xl border border-accent-secondary/30 bg-accent-secondary/5 p-3"><p className="mb-2 text-sm font-semibold">Combined nutrition (for these amounts)</p><div className="grid grid-cols-2 gap-1 text-xs">{Object.entries(total).map(([key, value]) => <div key={key} className="flex justify-between"><span className="text-text-secondary">{key}</span><span>{value === null ? '—' : roundDisplay(value)}</span></div>)}</div></div> : <p className="rounded-xl bg-bg-elevated px-3 py-2 text-xs text-text-secondary">Add an amount for each ingredient to calculate the meal.</p>)}
+      {ingredients.length > 0 && (amountsComplete ? <div className="rounded-xl border border-accent-secondary/30 bg-accent-secondary/5 p-3"><p className="mb-2 text-sm font-semibold">Combined nutrition (for these amounts)</p><div className="grid grid-cols-2 gap-1 text-xs">{Object.entries(total).map(([key, value]) => <div key={key} className="flex justify-between"><span className="text-text-secondary">{key === 'calcium' ? 'Calcium (mg)' : key}</span><span>{value === null ? '—' : roundDisplay(value)}</span></div>)}</div></div> : <p className="rounded-xl bg-bg-elevated px-3 py-2 text-xs text-text-secondary">Add an amount for each ingredient to calculate the meal.</p>)}
       {error && <p className="text-sm text-danger">{error}</p>}
       <div className="meal-builder-actions flex justify-end gap-2"><button className="btn btn-secondary" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => void save()} disabled={saving || !amountsComplete}>{saving ? 'Saving and logging…' : editItem ? 'Update & Log Meal' : 'Save & Log Meal'}</button></div>
     </div>

@@ -1,15 +1,16 @@
 import { db, scheduleCloudSync } from '../db';
 import type { WaterLogEntry } from '../types';
 import { markSyncRecordDeleted } from '../services/syncMetadata';
-import { isDateEditable } from '../utils/calculations';
+import { formatDateKey, isDateEditable } from '../utils/calculations';
+import { isSdmRestart, sdmRestartNote, type SdmMetric } from '../utils/sdmStreaks';
 import { createRecordId } from '../services/recordIds';
 
 export async function getWaterLogsByDate(dateKey: string): Promise<WaterLogEntry[]> {
-  return db.waterLogs.where('dateKey').equals(dateKey).toArray();
+  return db.waterLogs.where('dateKey').equals(dateKey).and(entry => !isSdmRestart(entry)).toArray();
 }
 
 export async function getWaterLogsByDateRange(startKey: string, endKey: string): Promise<WaterLogEntry[]> {
-  return db.waterLogs.where('dateKey').between(startKey, endKey, true, true).toArray();
+  return db.waterLogs.where('dateKey').between(startKey, endKey, true, true).and(entry => !isSdmRestart(entry)).toArray();
 }
 
 export async function addWaterLog(entry: Omit<WaterLogEntry, 'id'>): Promise<number> {
@@ -35,5 +36,19 @@ export async function deleteWaterLog(id: number): Promise<void> {
 }
 
 export async function getAllWaterLogs(): Promise<WaterLogEntry[]> {
-  return db.waterLogs.toArray();
+  return db.waterLogs.filter(entry => !isSdmRestart(entry)).toArray();
+}
+
+export async function getSdmTrackingLogs(): Promise<WaterLogEntry[]> {
+  return db.waterLogs.filter(entry => entry.amountMl === 0 && entry.notes?.startsWith('SDM:') === true).toArray();
+}
+
+export async function restartSdmStreak(metric: SdmMetric): Promise<void> {
+  const now = new Date();
+  await addWaterLog({
+    amountMl: 0,
+    dateKey: formatDateKey(now),
+    loggedAt: now.toISOString(),
+    notes: sdmRestartNote(metric),
+  });
 }

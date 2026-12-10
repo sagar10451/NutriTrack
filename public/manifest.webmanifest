@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "NutriTrack",
+  "short_name": "NutriTrack",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0D1420",
+  "background_color": "#0D1420",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

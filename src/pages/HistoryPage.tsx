@@ -16,6 +16,7 @@ interface DaySummary {
   waterLogs: WaterLogEntry[];
   totalCalories: number;
   totalProtein: number;
+  totalCalcium: number | null;
   totalFluidMl: number;
   hasData: boolean;
   perfect: boolean;
@@ -69,6 +70,7 @@ export default function HistoryPage() {
           waterLogs: wl,
           totalCalories: nutrients.calories.total,
           totalProtein: nutrients.protein.total,
+          totalCalcium: nutrients.calcium.count > 0 ? nutrients.calcium.total : null,
           totalFluidMl: wl.reduce((s, w) => s + w.amountMl, 0) + fl.reduce((s, log) => s + (log.fluidAmountMl ?? 0), 0),
           hasData: fl.length > 0 || wl.length > 0 || exerciseLogs.some(log => log.dateKey === dk) || noteByDate.get(dk)?.perfect === true,
           perfect: noteByDate.get(dk)?.perfect ?? false,
@@ -161,6 +163,7 @@ export default function HistoryPage() {
                     {day.foodLogs.length > 0 && (
                       <div>
                         <p className="text-xs text-text-secondary font-medium mb-1 flex items-center gap-1"><Utensils size={12} /> Food entries</p>
+                        {day.totalCalcium !== null && <p className="mb-1 text-xs text-accent-secondary">{roundDisplay(day.totalCalcium)} mg calcium</p>}
                         {day.foodLogs.map(log => (
                           <div key={log.id} className="flex justify-between text-sm py-1">
                             <span className="text-text-primary">{log.foodNameSnapshot} × {log.quantity} {log.unit}</span>

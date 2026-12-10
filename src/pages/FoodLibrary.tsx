@@ -131,6 +131,7 @@ export default function FoodLibrary() {
                 </div>
                 <p className="text-xs text-text-secondary mt-0.5">
                   {item.calories !== null ? `${roundDisplay(item.calories)} kcal` : 'Calories unknown'}
+                  {item.calcium != null && ` · ${roundDisplay(item.calcium)} mg calcium`}
                   {' · '}{item.parentFoodId != null ? 'per serving' : getNutrientBasis(item.measurementType)}
                   {' · '}{getUnitLabel(item.measurementType)}
                 </p>

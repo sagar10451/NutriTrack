@@ -4,7 +4,7 @@ import { useDailyData } from '../hooks/useDailyData';
 import { useProfile } from '../hooks/useProfile';
 import { useFoodItems } from '../hooks/useFoodItems';
 import { useSmartReminders } from '../hooks/useSmartReminders';
-import { getTodayKey, addDays, formatDisplayDate, roundDisplay, roundProtein, getCalorieStatus, getStatusColor, getStatusLabel, getUnitLabel, getNutrientBasis, buildLogSnapshot, calculateMaintenanceCalories, calculateDailyCalorieTarget, getNutrientColor, isDateEditable } from '../utils/calculations';
+import { getTodayKey, addDays, parseDateKey, formatDisplayDate, roundDisplay, roundProtein, getCalorieStatus, getStatusColor, getStatusLabel, getUnitLabel, getNutrientBasis, buildLogSnapshot, calculateMaintenanceCalories, calculateDailyCalorieTarget, getNutrientColor, getNutrientUnit, isDateEditable, SNAPSHOT_MAP } from '../utils/calculations';
 import FoodFormModal from '../components/FoodFormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Toast from '../components/Toast';
@@ -21,9 +21,14 @@ import { validateWaterAmount, validateQuantity, validateWeight } from '../utils/
 import { deleteExpiredDailyNotes, getDailyNote, saveDailyNote } from '../repositories/dailyNotes';
 import type { NutrientKey } from '../utils/calculations';
 import AppExpiryCountdown from '../components/AppExpiryCountdown';
+import SdmStreaks from '../components/SdmStreaks';
+import TabletReminder from '../components/TabletReminder';
+import { SDM_METRICS, type SdmMetric } from '../utils/sdmStreaks';
 
 export default function Dashboard() {
-  const [dateKey, setDateKey] = useState(getTodayKey());
+  const [today, setToday] = useState(getTodayKey);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const dateKey = selectedDate ?? today;
   const { foodLogs, waterLogs, nutrients, totalWaterMl, loading, addFoodLog, updateFoodLog, deleteFoodLog, addWaterLog, updateWaterLog, deleteWaterLog } = useDailyData(dateKey);
   const { profile } = useProfile();
   const { items: foodItems, allItems, addFoodItem, updateFoodItem, deactivateFoodItem, count, reload: reloadFoodItems } = useFoodItems();
@@ -63,7 +68,6 @@ export default function Dashboard() {
   const [customWater, setCustomWater] = useState('');
   const [waterError, setWaterError] = useState<string | null>(null);
   const [editWater, setEditWater] = useState<WaterLogEntry | null>(null);
-  const [sdmCounts, setSdmCounts] = useState({ S: 0, D: 0, M: 0 });
 
   // Smart reminders (bell icon)
   const { reminders, dismissReminder, weeklyReport, loadWeeklyReport, loadingReport } = useSmartReminders();
@@ -91,11 +95,28 @@ export default function Dashboard() {
     };
   }, [showBellMenu]);
 
-  const isToday = dateKey === getTodayKey();
-  const selectableDateKeys = Array.from({ length: 7 }, (_, offset) => addDays(getTodayKey(), -offset));
+  useEffect(() => {
+    let timer: number;
+    const refreshToday = () => {
+      window.clearTimeout(timer);
+      const day = getTodayKey();
+      setToday(day);
+      const midnight = parseDateKey(addDays(day, 1)).getTime();
+      timer = window.setTimeout(refreshToday, Math.max(0, midnight - Date.now()));
+    };
+    refreshToday();
+    document.addEventListener('visibilitychange', refreshToday);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshToday);
+    };
+  }, []);
+
+  const isToday = dateKey === today;
+  const selectableDateKeys = Array.from({ length: 7 }, (_, offset) => addDays(today, -offset));
   useEffect(() => {
     if (isToday) return;
-    const timer = window.setTimeout(() => setDateKey(getTodayKey()), 5 * 60 * 1000);
+    const timer = window.setTimeout(() => setSelectedDate(null), 5 * 60 * 1000);
     return () => window.clearTimeout(timer);
   }, [dateKey, isToday]);
   const tolerance = profile?.calorieTolerance ?? 100;
@@ -120,16 +141,13 @@ export default function Dashboard() {
       ].sort((a, b) => b.amount - a.amount);
     }
     if (!selectedNutrientDetail) return [] as Entry[];
-    const snapshotKeys: Record<NutrientKey, keyof FoodLogEntry> = {
-      calories: 'calorieSnapshot', protein: 'proteinSnapshot', carbohydrates: 'carbohydrateSnapshot',
-      sugar: 'sugarSnapshot', addedSugars: 'addedSugarsSnapshot', fat: 'fatSnapshot',
-      saturatedFat: 'saturatedFatSnapshot', transFat: 'transFatSnapshot', fibre: 'fibreSnapshot',
-      cholesterol: 'cholesterolSnapshot', sodium: 'sodiumSnapshot',
-    };
-    const unit = selectedNutrientDetail === 'calories' ? 'kcal' : selectedNutrientDetail === 'cholesterol' || selectedNutrientDetail === 'sodium' ? 'mg' : 'g';
-    return foodLogs.map(log => ({ id: String(log.id), name: `${log.foodNameSnapshot} × ${log.quantity} ${log.unit}`, amount: log[snapshotKeys[selectedNutrientDetail]], unit }))
-      .filter((entry): entry is Entry => typeof entry.amount === 'number')
-      .sort((a, b) => b.amount - a.amount);
+    const unit = getNutrientUnit(selectedNutrientDetail);
+    return foodLogs.flatMap(log => {
+      const amount = log[SNAPSHOT_MAP[selectedNutrientDetail]];
+      return typeof amount === 'number'
+        ? [{ id: String(log.id), name: `${log.foodNameSnapshot} × ${log.quantity} ${log.unit}`, amount, unit }]
+        : [];
+    }).sort((a, b) => b.amount - a.amount);
   }, [selectedNutrientDetail, foodLogs, waterLogs]);
   const hasEntries = foodLogs.length > 0;
   const progress = target > 0 ? (totalCalories / target) * 100 : 0;
@@ -175,9 +193,7 @@ export default function Dashboard() {
     const savedTempLog = [...foodLogs].reverse().find(log => tempFoodIds.has(log.foodItemId) && log.tempFoodData);
     try { setTempDraft(savedTempLog?.tempFoodData ? JSON.parse(savedTempLog.tempFoodData) as TempFoodData : JSON.parse(localStorage.getItem(`nutritrack-temp-${dateKey}`) ?? 'null') as TempFoodData | null); }
     catch { setTempDraft(null); }
-    const markers = waterLogs.filter(log => log.notes?.startsWith('SDM:'));
-    setSdmCounts({ S: markers.filter(log => log.notes === 'SDM:S').length, D: markers.filter(log => log.notes === 'SDM:D').length, M: markers.filter(log => log.notes === 'SDM:M').length });
-  }, [dateKey, waterLogs, foodLogs, foodItems]);
+  }, [dateKey, foodLogs, foodItems]);
 
   useEffect(() => {
     const cleanup = () => { void deleteExpiredDailyNotes().catch(error => console.warn('Could not remove expired daily notes:', error)); };
@@ -247,6 +263,7 @@ export default function Dashboard() {
           addedSugarsSnapshot: food.addedSugars ?? null,
           saturatedFatSnapshot: food.saturatedFat, transFatSnapshot: food.transFat ?? null,
           cholesterolSnapshot: food.cholesterol ?? null, sodiumSnapshot: food.sodium ?? null,
+          calciumSnapshot: food.calcium ?? null,
         }
       : buildLogSnapshot(food, quantity);
     await addFoodLog({
@@ -271,6 +288,7 @@ export default function Dashboard() {
       transFatSnapshot: data.transFat * mult, saturatedFatSnapshot: data.saturatedFat * mult, addedSugarsSnapshot: null,
       fibreSnapshot: data.fibre * mult, sugarSnapshot: data.sugar * mult,
       cholesterolSnapshot: data.cholesterol * mult, sodiumSnapshot: data.sodium * mult,
+      calciumSnapshot: data.calcium == null ? null : data.calcium * mult,
       dateKey, loggedAt: new Date().toISOString(), notes: null,
       fluidAmountMl: data.unit === 'ml' ? quantity : 0,
       tempFoodData: JSON.stringify(data),
@@ -303,6 +321,7 @@ export default function Dashboard() {
       addedSugarsSnapshot: data.addedSugars ?? null,
       cholesterolSnapshot: data.cholesterol ?? null,
       sodiumSnapshot: data.sodium ?? null,
+      calciumSnapshot: data.calcium ?? null,
       dateKey,
       loggedAt: new Date().toISOString(),
       notes: null,
@@ -311,7 +330,7 @@ export default function Dashboard() {
     setEditMeal(null);
   };
 
-  const handleSdmLog = async (letter: 'S' | 'D' | 'M') => {
+  const handleSdmLog = async (letter: SdmMetric) => {
     if (!editable) return;
     await addWaterLog(0, `SDM:${letter}`);
     setToast(`${letter} logged`);
@@ -366,6 +385,7 @@ export default function Dashboard() {
             transFatSnapshot: food.transFat == null ? null : food.transFat * qty,
             cholesterolSnapshot: food.cholesterol == null ? null : food.cholesterol * qty,
             sodiumSnapshot: food.sodium == null ? null : food.sodium * qty,
+            calciumSnapshot: food.calcium == null ? null : food.calcium * qty,
           }
         : buildLogSnapshot(food, qty);
       const fluidAmountMl = food.foodType === 'liquid'
@@ -462,7 +482,7 @@ export default function Dashboard() {
                 key={dayKey}
                 type="button"
                 className={`w-full rounded-lg px-2.5 py-2 text-left text-sm flex items-center justify-between ${dayKey === dateKey ? isToday ? 'bg-accent-primary/15 text-accent-primary' : 'bg-[#F29A9A]/15 text-[#F29A9A]' : 'text-text-primary hover:bg-bg-elevated'}`}
-                onClick={() => { setDateKey(dayKey); setShowDateMenu(false); }}
+                onClick={() => { setSelectedDate(dayKey === today ? null : dayKey); setShowDateMenu(false); }}
               >
                 <span>{offset === 0 ? 'Today' : new Date(`${dayKey}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</span>
                 <span className="text-xs opacity-75">{new Date(`${dayKey}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</span>
@@ -511,6 +531,8 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {isToday && <TabletReminder today={today} />}
 
       {/* Nutrition Overview */}
       <div className="card card-violet glow-purple">
@@ -565,15 +587,16 @@ export default function Dashboard() {
               { label: 'Saturated Fat', key: 'saturatedFat' as const, val: nutrients.saturatedFat, target: 10 },
               { label: 'Trans Fat', key: 'transFat' as const, val: nutrients.transFat, target: 0 },
               { label: 'Fibre', key: 'fibre' as const, val: nutrients.fibre, target: 25 },
-              { label: 'Cholesterol', key: 'cholesterol' as const, val: nutrients.cholesterol, target: 300, unit: 'mg' },
-              { label: 'Sodium', key: 'sodium' as const, val: nutrients.sodium, target: 2300, unit: 'mg' },
+              { label: 'Cholesterol', key: 'cholesterol' as const, val: nutrients.cholesterol, target: 300 },
+              { label: 'Sodium', key: 'sodium' as const, val: nutrients.sodium, target: 2300 },
+              { label: 'Calcium', key: 'calcium' as const, val: nutrients.calcium, target: null },
             ] as const).map(n => (
               <button type="button" key={n.label} onClick={() => setSelectedNutrientDetail(n.key)} className="min-w-0 rounded-xl border border-border/80 bg-bg-elevated/70 px-2 py-2.5 text-center active:bg-bg-secondary">
                 <p className="truncate text-xs text-text-secondary">{n.label}</p>
-                <p className="mt-1 whitespace-nowrap text-sm font-semibold">
+                {n.key === 'calcium' && n.val.count === 0 ? <p className="mt-1 text-sm text-text-secondary">—</p> : <p className="mt-1 whitespace-nowrap text-sm font-semibold">
                   <span style={{ color: getNutrientColor(n.key, n.val.total) }}>{roundDisplay(n.val.total)}</span>
-                  <span className="text-text-primary">{n.target !== null && n.target !== undefined ? `/${n.target} ` : ''}{'unit' in n ? n.unit : 'g'}</span>
-                </p>
+                  <span className="text-text-primary">{n.target !== null ? `/${n.target} ` : ' '}{getNutrientUnit(n.key)}</span>
+                </p>}
                 {n.val.isPartial && n.val.count > 0 && <p className="text-[10px] text-warning-yellow">partial</p>}
               </button>
             ))}
@@ -617,7 +640,17 @@ export default function Dashboard() {
           ))}
           <button className="water-btn min-w-0 whitespace-nowrap" style={{ padding: '0.375rem 0.125rem', fontSize: '0.625rem' }} onClick={() => { setShowWaterCustom(true); setEditWater(null); setCustomWater(''); setWaterError(null); }} disabled={!editable}>Custom</button>
         </div>
-        <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg border border-border/70 bg-bg-elevated/60 p-1.5">{(['S', 'D', 'M'] as const).map(letter => <button key={letter} onClick={() => void handleSdmLog(letter)} disabled={!editable} className="rounded-md py-1 text-xs font-semibold text-text-primary active:bg-accent-primary/20">{letter} <span className="text-text-secondary">{sdmCounts[letter]}</span></button>)}</div>
+        <div aria-label="Daily S, D, and M counts" role="group" className="mt-2 grid grid-cols-3 gap-2 rounded-lg border border-border/70 bg-bg-elevated/60 p-1.5">
+          {SDM_METRICS.map(letter => {
+            const count = waterLogs.filter(log => log.dateKey === dateKey && log.notes === `SDM:${letter}`).length;
+            return (
+              <button key={letter} type="button" onClick={() => void handleSdmLog(letter)} disabled={!editable} className="rounded-md py-1 text-xs font-semibold text-text-primary active:bg-accent-primary/20">
+                {letter} <span className="text-text-secondary">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <SdmStreaks today={today} />
         {waterLogs.length > 0 && (
           <div className="mt-2 space-y-0.5">
             {waterLogs.filter(w => !w.notes?.startsWith('SDM:')).map(w => (

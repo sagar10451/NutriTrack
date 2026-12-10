@@ -16,13 +16,14 @@ export interface TempFoodData {
   sugar: number;
   cholesterol: number;
   sodium: number;
+  calcium?: number | null;
 }
 
-const blank = { calories: '', carbohydrates: '', protein: '', fat: '', transFat: '', saturatedFat: '', fibre: '', sugar: '', cholesterol: '', sodium: '' };
+const blank = { calories: '', carbohydrates: '', protein: '', fat: '', transFat: '', saturatedFat: '', fibre: '', sugar: '', cholesterol: '', sodium: '', calcium: '' };
 const fields = [
   ['calories', 'Calories (kcal)'], ['protein', 'Protein (g)'], ['carbohydrates', 'Carbohydrates (g)'], ['fat', 'Total fat (g)'],
   ['saturatedFat', 'Saturated fat (g)'], ['transFat', 'Trans fat (g)'], ['cholesterol', 'Cholesterol (mg)'], ['fibre', 'Fibre (g)'],
-  ['sugar', 'Sugar (g)'], ['sodium', 'Sodium (mg)'],
+  ['sugar', 'Sugar (g)'], ['sodium', 'Sodium (mg)'], ['calcium', 'Calcium (mg)'],
 ] as const;
 
 export default function TempFoodModal({ open, onClose, onLog, initialData }: {
@@ -40,7 +41,7 @@ export default function TempFoodModal({ open, onClose, onLog, initialData }: {
     if (!open) return;
     if (initialData) {
       setDescription(initialData.description); setServingQuantity(String(initialData.servingQuantity)); setUnit(initialData.unit); setMultiplier(String(initialData.multiplier));
-      setNutrients(Object.fromEntries(fields.map(([key]) => [key, String(initialData[key as keyof TempFoodData] ?? 0)])));
+      setNutrients(Object.fromEntries(fields.map(([key]) => [key, String(initialData[key] ?? (key === 'calcium' ? '' : 0))])));
     } else {
       setDescription(''); setServingQuantity('1'); setUnit('pcs'); setMultiplier('1'); setNutrients(blank);
     }
@@ -51,8 +52,8 @@ export default function TempFoodModal({ open, onClose, onLog, initialData }: {
     const serving = Number(servingQuantity), times = Number(multiplier);
     if (!description.trim()) { setError('Description is required.'); return; }
     if (!(serving > 0) || !(times > 0)) { setError('Enter a serving size and multiplier greater than zero.'); return; }
-    const values = Object.fromEntries(fields.map(([key]) => [key, nutrients[key] === '' ? 0 : Number(nutrients[key])]));
-    if (Object.values(values).some(value => !Number.isFinite(value) || Number(value) < 0)) { setError('Nutrition values must be zero or greater.'); return; }
+    const values = Object.fromEntries(fields.map(([key]) => [key, key === 'calcium' && nutrients[key] === '' ? null : Number(nutrients[key])]));
+    if (Object.values(values).some(value => value !== null && (!Number.isFinite(value) || value < 0))) { setError('Nutrition values must be zero or greater.'); return; }
     setSaving(true);
     try {
       await onLog({ description: description.trim(), servingQuantity: serving, unit, multiplier: times, ...values } as TempFoodData);

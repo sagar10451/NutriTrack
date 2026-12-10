@@ -2,9 +2,11 @@ import { nativeBridge } from './nativeBridge';
 import { getReminderSettings, updateReminderSettings } from '../repositories/reminders';
 import { getFoodLogsByDate } from '../repositories/foodLogs';
 import { getAllWeightEntries } from '../repositories/weightEntries';
-import { getTodayKey, addDays } from '../utils/calculations';
+import { getTodayKey } from '../utils/calculations';
 import { getProfile } from '../repositories/profile';
 import type { Reminder } from '../types';
+import { isWebPushConfigured } from './webPush';
+import { getImportantDateNotifications, getImportantDatesDue, IMPORTANT_DATE_REMINDER_TIME } from '../utils/importantDates';
 
 // ─── Platform detection ──────────────────────────────────────────────
 function isCapacitorNative(): boolean {
@@ -141,18 +143,12 @@ async function scheduleNativeReminders(): Promise<void> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const notifications: any[] = [];
     const profile = await getProfile();
-    const reminderTodayKey = getTodayKey();
-    const dateReminders = Array.from({ length: 7 }, (_, offset) => {
-      const dayKey = addDays(reminderTodayKey, offset);
-      const dueItems = (profile?.importantDates ?? []).filter(entry => entry.nextOn && entry.nextOn > dayKey && entry.nextOn <= addDays(dayKey, 7));
-      const date = new Date(`${dayKey}T10:50:00`);
-      return { dayKey, dueItems, date };
-    }).filter(item => item.dueItems.length > 0 && item.date > new Date());
+    const dateReminders = getImportantDateNotifications(profile?.importantDates, new Date());
     dateReminders.forEach(({ dueItems, date }, index) => notifications.push({
       title: 'Important date coming up',
       body: dueItems.map(entry => `${entry.item} (${entry.nextOn})`).join(', '),
       id: 20000 + index,
-      schedule: { on: { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), hour: 10, minute: 50 }, repeats: false },
+      schedule: { on: { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), hour: date.getHours(), minute: date.getMinutes() }, repeats: false },
       sound: 'default', foreground: true, actionTypeId: '', extra: null,
     }));
     settings.reminders.filter(r => r.enabled).forEach((r, index) => {
@@ -184,7 +180,6 @@ async function scheduleNativeReminders(): Promise<void> {
       }
     }
 
-    // Schedule the Sunday report reminder once (id: 101).
     notifications.push({
       title: 'Weekly Report Ready', body: 'Check your nutrition summary for this week.', id: 90,
       schedule: { on: { weekday: 1, hour: 22, minute: 0 }, repeats: true },
@@ -196,6 +191,10 @@ async function scheduleNativeReminders(): Promise<void> {
       sound: 'default', foreground: true, actionTypeId: '', extra: null,
     });
     await cancelNativeReminders();
+    // Keep recurring reminders and the soonest one-time reminders within the iOS queue limit.
+    const scheduledAt = ({ on, repeats }: typeof notifications[number]['schedule']) =>
+      repeats ? 0 : new Date(on.year, on.month - 1, on.day, on.hour, on.minute).getTime();
+    notifications.sort((a, b) => scheduledAt(a.schedule) - scheduledAt(b.schedule));
     notifications.splice(64);
     if (notifications.length > 0) {
       if (isCapacitorIos()) {
@@ -248,9 +247,9 @@ async function checkWebReminders(): Promise<void> {
   const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const todayKey = getTodayKey();
 
-  if (currentTime === '10:50' && localStorage.getItem('nutritrack_important_dates_reminded') !== todayKey) {
+  if (currentTime === IMPORTANT_DATE_REMINDER_TIME && localStorage.getItem('nutritrack_important_dates_reminded') !== todayKey) {
     const profile = await getProfile();
-    const dueItems = (profile?.importantDates ?? []).filter(entry => entry.nextOn && entry.nextOn > todayKey && entry.nextOn <= addDays(todayKey, 7));
+    const dueItems = getImportantDatesDue(profile?.importantDates, todayKey);
     if (dueItems.length > 0) {
       showWebNotification('Important date coming up', dueItems.map(entry => `${entry.item} (${entry.nextOn})`).join(', '));
       localStorage.setItem('nutritrack_important_dates_reminded', todayKey);
@@ -287,7 +286,7 @@ export async function startReminderService(): Promise<void> {
     return;
   }
   // Web fallback
-  if (intervalId !== null) return;
+  if (isWebPushConfigured || intervalId !== null) return;
   intervalId = setInterval(checkWebReminders, 60_000);
   checkWebReminders();
 }
