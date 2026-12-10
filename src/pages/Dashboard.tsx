@@ -122,6 +122,8 @@ export default function Dashboard() {
   const tolerance = profile?.calorieTolerance ?? 100;
   const orangePct = profile?.orangeThresholdPercentage ?? 110;
   const waterTarget = profile?.dailyWaterTargetMl ?? 2500;
+  const olderAdultCalciumReference = (profile?.age ?? 0) >= 71;
+  const adultMaleCalciumTarget = olderAdultCalciumReference ? 1200 : 1000;
   const editable = isDateEditable(dateKey);
   const maintenance = profile && profile.currentWeightKg ? calculateMaintenanceCalories(profile, profile.currentWeightKg) : null;
   const exerciseTotal = exerciseLogs.reduce((sum, entry) => sum + entry.caloriesBurned, 0);
@@ -589,14 +591,15 @@ export default function Dashboard() {
               { label: 'Fibre', key: 'fibre' as const, val: nutrients.fibre, target: 25 },
               { label: 'Cholesterol', key: 'cholesterol' as const, val: nutrients.cholesterol, target: 300 },
               { label: 'Sodium', key: 'sodium' as const, val: nutrients.sodium, target: 2300 },
-              { label: 'Calcium', key: 'calcium' as const, val: nutrients.calcium, target: null },
+              { label: 'Calcium', key: 'calcium' as const, val: nutrients.calcium, target: adultMaleCalciumTarget },
             ] as const).map(n => (
               <button type="button" key={n.label} onClick={() => setSelectedNutrientDetail(n.key)} className="min-w-0 rounded-xl border border-border/80 bg-bg-elevated/70 px-2 py-2.5 text-center active:bg-bg-secondary">
                 <p className="truncate text-xs text-text-secondary">{n.label}</p>
-                {n.key === 'calcium' && n.val.count === 0 ? <p className="mt-1 text-sm text-text-secondary">—</p> : <p className="mt-1 whitespace-nowrap text-sm font-semibold">
+                <p className="mt-1 whitespace-nowrap text-sm font-semibold">
                   <span style={{ color: getNutrientColor(n.key, n.val.total) }}>{roundDisplay(n.val.total)}</span>
                   <span className="text-text-primary">{n.target !== null ? `/${n.target} ` : ' '}{getNutrientUnit(n.key)}</span>
-                </p>}
+                </p>
+                {n.key === 'calcium' && <p className="text-[10px] text-text-secondary">{olderAdultCalciumReference ? 'Men 71+' : 'Men 19–70'}</p>}
                 {n.val.isPartial && n.val.count > 0 && <p className="text-[10px] text-warning-yellow">partial</p>}
               </button>
             ))}

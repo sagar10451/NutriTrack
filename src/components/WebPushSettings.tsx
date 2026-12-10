@@ -1,7 +1,34 @@
 import { useEffect, useState } from 'react';
-import { disconnectWebPush, enableWebPush, isDeviceSubscribed, prepareWebPush, supportsWebPush } from '../services/webPush';
+import { enableWebPush, isDeviceSubscribed, prepareWebPush, supportsWebPush } from '../services/webPush';
 
-export default function WebPushSettings({ userId, remindersEnabled }: { userId: string; remindersEnabled: boolean }) {
+export function ReminderSwitch({ enabled, disabled, onToggle }: {
+  enabled: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between rounded-xl bg-bg-elevated px-4 py-3">
+      <span className="text-sm font-medium text-text-primary">Enable reminders</span>
+      <button
+        type="button"
+        className={`settings-switch ${enabled ? 'settings-switch-on' : ''}`}
+        disabled={disabled}
+        onClick={onToggle}
+        role="switch"
+        aria-checked={enabled}
+        aria-label="Enable reminders"
+      >
+        <span className="settings-switch-thumb" />
+      </button>
+    </div>
+  );
+}
+
+export default function WebPushSettings({ userId, remindersEnabled, onRemindersChange }: {
+  userId: string;
+  remindersEnabled: boolean;
+  onRemindersChange: (enabled: boolean) => Promise<void>;
+}) {
   const supported = supportsWebPush();
   const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
   const [subscribed, setSubscribed] = useState(false);
@@ -13,7 +40,11 @@ export default function WebPushSettings({ userId, remindersEnabled }: { userId: 
     let active = true;
     void (async () => {
       const worker = await prepareWebPush();
-      const enabled = await isDeviceSubscribed(worker, userId);
+      let enabled = Notification.permission === 'granted' && await isDeviceSubscribed(worker, userId);
+      if (active && remindersEnabled && !enabled && Notification.permission === 'granted') {
+        // Reuse an existing OS permission. If the browser requires a tap, the switch stays available.
+        enabled = await enableWebPush(worker, userId).then(() => true, () => false);
+      }
       if (!active) return;
       setRegistration(worker);
       setSubscribed(enabled);
@@ -21,18 +52,21 @@ export default function WebPushSettings({ userId, remindersEnabled }: { userId: 
       if (active) setError('Could not check notifications. Reopen Settings to try again.');
     });
     return () => { active = false; };
-  }, [supported, userId]);
+  }, [supported, userId, remindersEnabled]);
 
+  const enabled = remindersEnabled && (!supported || subscribed);
   async function toggle() {
-    if (!registration) return;
     setBusy(true);
     setError('');
     try {
-      if (subscribed) await disconnectWebPush(userId);
-      else await enableWebPush(registration, userId);
-      setSubscribed(!subscribed);
+      if (!enabled && supported && !subscribed && registration) {
+        // Subscribe before awaiting the account update to preserve Safari's user gesture.
+        await enableWebPush(registration, userId);
+        setSubscribed(true);
+      }
+      await onRemindersChange(!enabled);
     } catch (cause) {
-      setError(Notification.permission === 'denied'
+      setError(supported && Notification.permission === 'denied'
         ? 'Allow NutriTrack notifications in your device settings, then try again.'
         : cause instanceof Error ? cause.message : 'Could not update notifications.');
     } finally {
@@ -40,18 +74,10 @@ export default function WebPushSettings({ userId, remindersEnabled }: { userId: 
     }
   }
 
-  if (!supported) return <p className="text-sm text-text-secondary">On iPhone, open NutriTrack from its Home Screen icon on iOS 16.4 or later to enable notifications.</p>;
-
   return (
-    <div className="space-y-2 rounded-xl bg-bg-elevated p-3">
-      <p className="text-xs text-text-secondary" role="status">
-        {subscribed
-          ? remindersEnabled ? 'This device can receive scheduled reminders while NutriTrack is closed.' : 'Notifications are enabled on this device. Turn on reminders above to schedule them.'
-          : 'Enable notifications on this device to get scheduled reminders while NutriTrack is closed.'}
-      </p>
-      <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !registration} onClick={() => void toggle()}>
-        {busy ? 'Saving…' : subscribed ? 'Disable device notifications' : 'Enable device notifications'}
-      </button>
+    <div className="space-y-2">
+      <ReminderSwitch enabled={enabled} disabled={busy || (supported && !registration)} onToggle={() => void toggle()} />
+      {!supported && <p className="text-xs text-text-secondary">On iPhone, open NutriTrack from its Home Screen icon to receive notifications.</p>}
       {error && <p role="alert" className="text-xs text-warning-yellow">{error}</p>}
     </div>
   );

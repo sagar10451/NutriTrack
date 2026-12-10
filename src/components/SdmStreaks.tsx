@@ -7,6 +7,7 @@ import type { WaterLogEntry } from '../types';
 import { addDays, formatDateKey, getDaysInRange, parseDateKey } from '../utils/calculations';
 import { getSdmStreak, SDM_METRICS, type SdmMetric, type SdmStreak } from '../utils/sdmStreaks';
 import Modal from './Modal';
+import ConfirmDialog from './ConfirmDialog';
 
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -62,6 +63,7 @@ export default function SdmStreaks({ today }: { today: string }) {
   const [saving, setSaving] = useState<SdmMetric | null>(null);
   const [error, setError] = useState('');
   const [history, setHistory] = useState<SdmMetric | null>(null);
+  const [resetMetric, setResetMetric] = useState<SdmMetric | null>(null);
 
   useEffect(() => {
     const subscription = liveQuery(getSdmTrackingLogs).subscribe({
@@ -107,7 +109,10 @@ export default function SdmStreaks({ today }: { today: string }) {
                 {startedOn ? <>{current} <span className="text-xs font-medium">{current === 1 ? 'day' : 'days'}</span></> : '—'}
               </output>
               <p className="text-xs text-text-secondary">Best {startedOn ? `${best} ${best === 1 ? 'day' : 'days'}` : '—'}</p>
-              <button type="button" className="btn-ghost min-h-9 rounded-md px-2 text-xs font-semibold" aria-label={`${action} ${metric} streak`} disabled={!logs || saving !== null} onClick={() => void restart(metric)}>
+              <button type="button" className="btn-ghost min-h-9 rounded-md px-2 text-xs font-semibold" aria-label={`${action} ${metric} streak`} disabled={!logs || saving !== null} onClick={() => {
+                if (startedOn) setResetMetric(metric);
+                else void restart(metric);
+              }}>
                 {saving === metric ? 'Saving…' : action}
               </button>
             </div>
@@ -115,6 +120,18 @@ export default function SdmStreaks({ today }: { today: string }) {
         })}
       </div>
       {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+      {resetMetric && createPortal(
+        <ConfirmDialog
+          open
+          title={`Reset ${resetMetric} streak?`}
+          message="This will restart your current streak at 0 days today."
+          confirmLabel="Reset streak"
+          onClose={() => setResetMetric(null)}
+          onConfirm={() => void restart(resetMetric)}
+          danger
+        />,
+        document.body,
+      )}
       {history && createPortal(
         <Modal open title="Streak history" onClose={() => setHistory(null)} overlayClassName="safe-area-modal-overlay">
           <div className="mb-3 grid grid-cols-3 gap-1 rounded-lg bg-bg-elevated p-1">

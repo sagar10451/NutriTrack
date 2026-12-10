@@ -74,6 +74,14 @@ describe('S, D, and M streaks', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete S entry' }));
       await waitFor(() => expect(currentS).toHaveTextContent('4 days'));
       fireEvent.click(screen.getByRole('button', { name: 'Reset S streak' }));
+      const resetPrompt = screen.getByRole('dialog', { name: 'Reset S streak?' });
+      expect(currentS).toHaveTextContent('4 days');
+      fireEvent.click(within(resetPrompt).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog', { name: 'Reset S streak?' })).toBeNull();
+      expect(currentS).toHaveTextContent('4 days');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reset S streak' }));
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Reset S streak?' })).getByRole('button', { name: 'Reset streak' }));
       await waitFor(() => expect(currentS).toHaveTextContent('0 days'));
       expect(screen.getByText('Best 4 days')).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Start M streak' }));

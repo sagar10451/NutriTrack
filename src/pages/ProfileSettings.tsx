@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Save, Plus, Pencil, Trash2, Bell, Scale, AlertTriangle, CalendarPlus, CalendarDays, ChevronDown } from 'lucide-react';
 import { useProfile } from '../hooks/useProfile';
 import { validateAge, validateHeight, validateWeight, parseOptionalNumber } from '../utils/validation';
@@ -9,7 +10,7 @@ import { requestNotificationPermission, hasNotificationSupport, startReminderSer
 import Toast from '../components/Toast';
 import type { WeightEntry, ReminderSettings, Reminder, ImportantDateEntry } from '../types';
 import { useCloudAuth } from '../components/CloudAuthGate';
-import WebPushSettings from '../components/WebPushSettings';
+import WebPushSettings, { ReminderSwitch } from '../components/WebPushSettings';
 import ImportantDateEditor from '../components/ImportantDateEditor';
 import { isWebPushConfigured } from '../services/webPush';
 import { refreshAuthenticatedData } from '../services/remoteSync';
@@ -21,12 +22,59 @@ const IMPORTANT_DATE_ITEMS = [
 const LEGACY_IMPORTANT_DATE_NAMES: Record<string, string> = { 'Hair cut': 'Next hair cut', Beard: 'Next beard' };
 
 export default function ProfileSettings() {
-  const { profile, loading, updateProfile } = useProfile();
   const { session, signOut } = useCloudAuth();
-  const [toast, setToast] = useState<string | null>(null);
+  const { key: locationKey } = useLocation();
   const [password, setPassword] = useState('');
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlockedFor, setUnlockedFor] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState('');
+
+  useEffect(() => {
+    const lock = () => {
+      setUnlockedFor(null);
+      setPassword('');
+      setPasswordError('');
+    };
+    const lockWhenHidden = () => { if (document.visibilityState === 'hidden') lock(); };
+    const lockOnRestore = (event: PageTransitionEvent) => { if (event.persisted) lock(); };
+    document.addEventListener('visibilitychange', lockWhenHidden);
+    window.addEventListener('pagehide', lock);
+    window.addEventListener('pageshow', lockOnRestore);
+    return () => {
+      document.removeEventListener('visibilitychange', lockWhenHidden);
+      window.removeEventListener('pagehide', lock);
+      window.removeEventListener('pageshow', lockOnRestore);
+    };
+  }, []);
+
+  if (unlockedFor === locationKey) return <ProfileForm userId={session?.user.id} />;
+
+  return <div className="mx-auto max-w-sm pt-12">
+    <section className="card card-violet space-y-4">
+      <h1 className="text-xl font-bold text-text-primary">Profile & Settings</h1>
+      {session && <section className="card card-elevated flex flex-wrap items-center justify-between gap-3">
+        <div><p className="text-xs text-text-secondary">Signed in</p><p className="text-sm text-text-primary">{session.user.email}</p></div>
+        <button className="btn btn-secondary" onClick={() => { void signOut(); }}>Sign out</button>
+      </section>}
+      <p className="text-sm text-text-secondary">Enter the password to open Profile & Settings.</p>
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (password === '10451') {
+          setUnlockedFor(locationKey);
+          setPassword('');
+          setPasswordError('');
+        } else setPasswordError('Incorrect password.');
+      }} className="space-y-3">
+        <input className="input w-full" type="password" inputMode="numeric" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} aria-label="Profile password" />
+        {passwordError && <p className="text-sm text-danger">{passwordError}</p>}
+        <button className="btn btn-primary w-full" type="submit">Unlock</button>
+      </form>
+    </section>
+  </div>;
+}
+
+function ProfileForm({ userId }: { userId?: string }) {
+  const { profile, loading, updateProfile } = useProfile();
+  const [toast, setToast] = useState<string | null>(null);
 
   // Personal info
   const [age, setAge] = useState('');
@@ -263,22 +311,6 @@ export default function ProfileSettings() {
 
   if (loading) return <div className="text-center text-text-secondary py-20">Loading...</div>;
 
-  if (!unlocked) return <div className="mx-auto max-w-sm pt-12">
-    <section className="card card-violet space-y-4">
-      <h1 className="text-xl font-bold text-text-primary">Profile & Settings</h1>
-      {session && <section className="card card-elevated flex flex-wrap items-center justify-between gap-3">
-        <div><p className="text-xs text-text-secondary">Signed in</p><p className="text-sm text-text-primary">{session?.user.email}</p></div>
-        <button className="btn btn-secondary" onClick={() => { void signOut(); }}>Sign out</button>
-      </section>}
-      <p className="text-sm text-text-secondary">Enter the password to open Profile & Settings.</p>
-      <form onSubmit={event => { event.preventDefault(); if (password === '10451') { setUnlocked(true); setPasswordError(''); } else setPasswordError('Incorrect password.'); }} className="space-y-3">
-        <input className="input w-full" type="password" inputMode="numeric" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} aria-label="Profile password" />
-        {passwordError && <p className="text-sm text-danger">{passwordError}</p>}
-        <button className="btn btn-primary w-full" type="submit">Unlock</button>
-      </form>
-    </section>
-  </div>;
-
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold text-text-primary">Profile & Settings</h1>
@@ -453,21 +485,9 @@ export default function ProfileSettings() {
         {!isWebPushConfigured && !hasNotificationSupport() && (
           <p className="text-sm text-warning-yellow">Your browser does not support notifications.</p>
         )}
-        <div className="flex items-center justify-between rounded-xl bg-bg-elevated px-4 py-3">
-          <label className="text-sm font-medium text-text-primary">Enable reminders</label>
-          <button
-            type="button"
-            className={`settings-switch ${reminderSettings?.enabled ? 'settings-switch-on' : ''}`}
-            disabled={remindersBusy}
-            onClick={() => toggleReminders(!reminderSettings?.enabled)}
-            role="switch"
-            aria-checked={reminderSettings?.enabled ?? false}
-            aria-label="Enable reminders"
-          >
-            <span className="settings-switch-thumb" />
-          </button>
-        </div>
-        {isWebPushConfigured && session && <WebPushSettings key={session.user.id} userId={session.user.id} remindersEnabled={reminderSettings?.enabled ?? false} />}
+        {isWebPushConfigured && userId
+          ? <WebPushSettings key={userId} userId={userId} remindersEnabled={reminderSettings?.enabled ?? false} onRemindersChange={toggleReminders} />
+          : <ReminderSwitch enabled={reminderSettings?.enabled ?? false} disabled={remindersBusy} onToggle={() => void toggleReminders(!reminderSettings?.enabled)} />}
         <div className="space-y-2">
           {reminderSettings?.reminders.map((r, i) => (
             <div key={r.id ?? i} className="reminder-card rounded-xl bg-bg-elevated p-3 space-y-2">
