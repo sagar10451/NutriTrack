@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Modal from './Modal';
 import type { FoodItem, MeasurementType } from '../types';
 import { validateFoodName, validateNutrientValue, parseOptionalNumber } from '../utils/validation';
@@ -124,9 +125,17 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
 
   const basis = getNutrientBasis(form.measurementType);
 
-  return (
-    <Modal open={open} onClose={onClose} title={editItem ? 'Edit Food Item' : 'Add Food Item'}>
-      <div className="space-y-4">
+  if (!open) return null;
+
+  return createPortal(
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={editItem ? 'Edit Food Item' : 'Add Food Item'}
+      overlayClassName="food-form-overlay"
+      contentClassName="food-form-modal"
+    >
+      <div className="food-form-fields space-y-4">
         <div>
           <label className="block text-sm text-text-secondary mb-1">Name *</label>
           <input className="input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Roti" />
@@ -175,14 +184,14 @@ export default function FoodFormModal({ open, onClose, onSave, editItem }: FoodF
             </div>
           ))}
         </div>
-
-        <div className="flex gap-3 justify-end pt-2">
-          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving...' : editItem ? 'Update' : 'Add Food'}
-          </button>
-        </div>
       </div>
-    </Modal>
+      <div className="flex flex-wrap shrink-0 gap-3 justify-end mt-3 border-t border-border pt-3">
+        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+          {saving ? 'Saving...' : editItem ? 'Save Changes' : 'Add Food'}
+        </button>
+      </div>
+    </Modal>,
+    document.body,
   );
 }

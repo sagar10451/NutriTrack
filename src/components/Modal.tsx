@@ -59,7 +59,7 @@ export default function Modal({ open, onClose, title, children, overlayClassName
       aria-label={title}
     >
       <div className={`modal-content ${contentClassName}`}>
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex shrink-0 items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
           <button
             onClick={onClose}
