@@ -68,29 +68,28 @@ export default function Analytics() {
     return days.map(dk => {
       const entries = foodByDate.get(dk) ?? [];
       const nutrients = aggregateDailyNutrients(entries);
-      const qualifies = nutrients.calories.total >= 1000;
+      const hasData = entries.length > 0;
       const exerciseCalories = exerciseLogs.filter(log => log.dateKey === dk).reduce((sum, log) => sum + log.caloriesBurned, 0);
       const dailyTarget = target + exerciseCalories;
       const label = formatAnalyticsDate(dk);
       return {
         dateKey: dk,
         label,
-        calories: qualifies ? nutrients.calories.total : 0,
-        exerciseCalories: qualifies ? exerciseCalories : 0,
+        calories: nutrients.calories.total,
         target: dailyTarget,
-        deficit: qualifies && estimatedMaintenance !== null ? estimatedMaintenance + exerciseCalories - nutrients.calories.total : 0,
-        protein: qualifies ? nutrients.protein.total : 0,
-        carbs: qualifies ? nutrients.carbohydrates.total : 0,
-        fat: qualifies ? nutrients.fat.total : 0,
-        fibre: qualifies ? nutrients.fibre.total : 0,
-        sugar: qualifies ? nutrients.sugar.total : 0,
-        addedSugars: qualifies ? nutrients.addedSugars.total : 0,
-        saturatedFat: qualifies ? nutrients.saturatedFat.total : 0,
-        transFat: qualifies ? nutrients.transFat.total : 0,
-        cholesterol: qualifies ? nutrients.cholesterol.total : 0,
-        sodium: qualifies ? nutrients.sodium.total : 0,
+        deficit: hasData && estimatedMaintenance !== null ? estimatedMaintenance + exerciseCalories - nutrients.calories.total : 0,
+        protein: nutrients.protein.total,
+        carbs: nutrients.carbohydrates.total,
+        fat: nutrients.fat.total,
+        fibre: nutrients.fibre.total,
+        sugar: nutrients.sugar.total,
+        addedSugars: nutrients.addedSugars.total,
+        saturatedFat: nutrients.saturatedFat.total,
+        transFat: nutrients.transFat.total,
+        cholesterol: nutrients.cholesterol.total,
+        sodium: nutrients.sodium.total,
         calcium: nutrients.calcium.count > 0 ? nutrients.calcium.total : null,
-        hasData: qualifies,
+        hasData,
       };
     });
   }, [foodLogs, exerciseLogs, startKey, today, estimatedMaintenance, target]);
@@ -99,9 +98,8 @@ export default function Analytics() {
   const waterData = useMemo(() => {
     const days = getDaysInRange(startKey, today);
     const waterByDate = new Map<string, number>();
-    const qualifiedDates = new Set(calorieData.filter(day => day.hasData).map(day => day.dateKey));
     for (const l of waterLogs) {
-      if (l.notes?.startsWith('SDM:') || !qualifiedDates.has(l.dateKey)) continue;
+      if (l.notes?.startsWith('SDM:')) continue;
       waterByDate.set(l.dateKey, (waterByDate.get(l.dateKey) ?? 0) + l.amountMl);
     }
     return days.map(dk => {
@@ -111,20 +109,19 @@ export default function Analytics() {
         water: waterByDate.get(dk) ?? 0,
       };
     });
-  }, [waterLogs, startKey, today, calorieData]);
+  }, [waterLogs, startKey, today]);
 
   const sdmData = useMemo(() => {
     const counts = new Map<string, { S: number; D: number; M: number }>();
-    const qualifiedDates = new Set(calorieData.filter(day => day.hasData).map(day => day.dateKey));
     for (const log of waterLogs) {
-      if (!qualifiedDates.has(log.dateKey) || !log.notes?.startsWith('SDM:')) continue;
+      if (!log.notes?.startsWith('SDM:')) continue;
       const bucket = counts.get(log.dateKey) ?? { S: 0, D: 0, M: 0 };
       const key = log.notes.slice(4) as 'S' | 'D' | 'M';
       if (key in bucket) bucket[key]++;
       counts.set(log.dateKey, bucket);
     }
     return getDaysInRange(startKey, today).map(dateKey => ({ dateKey, label: formatAnalyticsDate(dateKey), ...(counts.get(dateKey) ?? { S: 0, D: 0, M: 0 }) }));
-  }, [waterLogs, startKey, today, calorieData]);
+  }, [waterLogs, startKey, today]);
 
   // Stats
   const calStats = useMemo(() => {
@@ -150,15 +147,14 @@ export default function Analytics() {
 
   // Weight data
   const weightData = useMemo(() => {
-    const qualifiedDates = new Set(calorieData.filter(day => day.hasData).map(day => day.dateKey));
-    return weightEntries.filter(w => w.dateKey >= startKey && w.dateKey <= today && qualifiedDates.has(w.dateKey)).map(w => {
+    return weightEntries.filter(w => w.dateKey >= startKey && w.dateKey <= today).map(w => {
       return {
         label: formatAnalyticsDate(w.dateKey),
         weight: w.weightKg,
         bmi: heightCm ? calculateBMI(w.weightKg, heightCm) : null,
       };
     });
-  }, [weightEntries, startKey, today, heightCm, calorieData]);
+  }, [weightEntries, startKey, today, heightCm]);
 
   const tabs = [
     { id: 'calories' as const, label: 'Calories', icon: BarChart3 },
@@ -171,7 +167,7 @@ export default function Analytics() {
 
   if (loading) return <div className="text-center text-text-secondary py-20">Loading...</div>;
 
-  const noData = !calorieData.some(day => day.hasData) && exerciseLogs.length === 0;
+  const noData = foodLogs.length === 0 && waterLogs.length === 0 && weightData.length === 0 && exerciseLogs.length === 0;
 
   return (
     <div className="space-y-4">
@@ -316,7 +312,6 @@ export default function Analytics() {
                   <Bar dataKey="S" stackId="marks" fill="#A78BFA" /> <Bar dataKey="D" stackId="marks" fill="#4DD9C5" /> <Bar dataKey="M" stackId="marks" fill="#FF9E64" />
                 </BarChart></ResponsiveContainer>
               </div>
-              <p className="text-xs text-text-secondary">Only dates with at least 1,000 logged calories are included in Analytics.</p>
             </div>
           )}
 
